@@ -6,6 +6,9 @@ export function merchantUpdatePayload(input: Record<string, any>): Record<string
   delete payload.images;
   delete payload.profileImage;
   delete payload.profileImageUrl;
+  delete payload.discount;
+  delete payload.discountPercent;
+  delete payload.discountPercentage;
 
   const end = payload.specialOfferEndDate;
   if (end == null || end === '') {

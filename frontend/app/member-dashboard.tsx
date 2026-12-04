@@ -950,6 +950,20 @@ export default function MemberDashboard() {
 
           </View>
 
+          <TouchableOpacity
+            style={styles.dashboardWalletLink}
+            accessibilityRole="button"
+            onPress={() => router.push('/wallet')}
+            testID="member-dashboard-wallet-link"
+          >
+            <View style={styles.dashboardWalletIcon}><Ionicons name="wallet-outline" size={20} color="#FF8A00" /></View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.dashboardWalletTitle}>Wallet</Text>
+              <Text style={styles.dashboardWalletSubtitle}>View your balance and cashback</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#A94800" />
+          </TouchableOpacity>
+
           {/* Membership Banner */}
           {/* <View style={styles.membershipBanner}>
             <Ionicons name="ribbon-outline" size={18} color="#FF8C00" />
@@ -1376,6 +1390,18 @@ export default function MemberDashboard() {
                 <Text style={styles.userPanelTag}>Plan: {currentPlan}</Text>
               </View>
             </View>
+
+            <TouchableOpacity
+              style={styles.userPanelItem}
+              onPress={() => {
+                closeDropdown();
+                router.push('/wallet');
+              }}
+              testID="member-menu-wallet-btn"
+            >
+              <Ionicons name="wallet-outline" size={22} color="#FF8C00" />
+              <Text style={styles.userPanelText}>Wallet</Text>
+            </TouchableOpacity>
 
             <TouchableOpacity
               style={styles.userPanelItem}
@@ -2212,6 +2238,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+
+  dashboardWalletLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: 16,
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#FFE1BD',
+    backgroundColor: '#FFF',
+  },
+  dashboardWalletIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    backgroundColor: '#FFF2DF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dashboardWalletTitle: { color: '#333', fontSize: 14, fontWeight: '700' },
+  dashboardWalletSubtitle: { color: '#777', fontSize: 11, marginTop: 3 },
 
   userPanel: {
     position: 'absolute',

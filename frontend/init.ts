@@ -1,5 +1,6 @@
 /**
- * CRITICAL: This file MUST be imported first in the app.
+ * Keep this helper outside app/ so Expo Router does not treat it as a route.
+ * This file MUST be imported first in the app.
  * It polyfills DOMException before ANY other module loads.
  * This runs before expo-router and all dependencies.
  */

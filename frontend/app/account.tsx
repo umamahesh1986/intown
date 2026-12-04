@@ -20,7 +20,19 @@ import { merchantUpdatePayload } from '../utils/merchantUpdate';
 import { getProfileImage, setProfileImage as saveProfileImage, profileImageEntries, uploadedProfileImage, freshProfileImageUrl, rememberUploadedProfileImage } from '../utils/profileImage';
 import { getMerchantPlan, getMerchantPlanById, MerchantPlanId } from '../utils/merchantPlans';
 import { MerchantPlansSection } from '../components/MerchantPlansSection';
+import { DiscountSlabCode, getMerchantDiscountSlabs, updateMerchantDiscountSlabs } from '../utils/commissionApi';
 import axios from 'axios';
+
+const DISCOUNT_SLAB_RANGES: {
+  slabCode: DiscountSlabCode;
+  minAmount: number;
+  maxAmount: number | null;
+}[] = [
+  { slabCode: 'SLAB_1', minAmount: 0.01, maxAmount: 1000 },
+  { slabCode: 'SLAB_2', minAmount: 1000.01, maxAmount: 5000 },
+  { slabCode: 'SLAB_3', minAmount: 5000.01, maxAmount: 10000 },
+  { slabCode: 'SLAB_4', minAmount: 10000.01, maxAmount: null },
+];
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 // ISO datetime (backend) → 'YYYY-MM-DD' (local)
@@ -48,7 +60,7 @@ export default function Account() {
       setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, offerCardY.current! - 12), animated: true }), 250);
     }
   };
-  const { user, updateProfile, isAuthenticated, isGuest } = useAuthStore();
+  const { user, token, updateProfile, isAuthenticated, isGuest } = useAuthStore();
   const [showLoginModal, setShowLoginModal] = useState(false);
 
   useEffect(() => {
@@ -70,6 +82,78 @@ export default function Account() {
     }, [merchantId]),
   );
   const [isMerchant, setIsMerchant] = useState(false);
+  const [discountDrafts, setDiscountDrafts] = useState<Record<string, string>>({});
+  const [savedDiscountDrafts, setSavedDiscountDrafts] = useState<Record<string, string>>({});
+  const [discountLoading, setDiscountLoading] = useState(false);
+  const [discountError, setDiscountError] = useState('');
+  const [discountSaveError, setDiscountSaveError] = useState('');
+  const [discountSaveStatus, setDiscountSaveStatus] = useState('');
+  const [savingDiscountSlab, setSavingDiscountSlab] = useState<DiscountSlabCode | null>(null);
+  const loadDiscountSlabs = useCallback(async () => {
+    if (!isMerchant) return;
+    if (!merchantId || !token) {
+      setDiscountError(!merchantId ? 'Merchant details are unavailable.' : 'Please sign in again to load discount slabs.');
+      return;
+    }
+    setDiscountLoading(true);
+    setDiscountError('');
+    try {
+      const slabs = await getMerchantDiscountSlabs(merchantId, token);
+      const drafts = Object.fromEntries(DISCOUNT_SLAB_RANGES.map(({ slabCode }) => {
+        const slab = slabs.find(item => item.slabCode === slabCode);
+        if (!slab) throw new Error(`Discount settings are missing ${slabCode}.`);
+        return [slabCode, String(slab.discountPercent)];
+      }));
+      setDiscountDrafts(drafts);
+      setSavedDiscountDrafts(drafts);
+    } catch (error: any) {
+      setDiscountError(error?.message || 'Could not load merchant discount slabs.');
+    } finally {
+      setDiscountLoading(false);
+    }
+  }, [isMerchant, merchantId, token]);
+  useFocusEffect(useCallback(() => { void loadDiscountSlabs(); }, [loadDiscountSlabs]));
+
+  const saveDiscountSlab = async (slabCode: DiscountSlabCode) => {
+    const discountPercent = Number(discountDrafts[slabCode]);
+    if (!Number.isFinite(discountPercent) || discountPercent < 1 || discountPercent > 50) {
+      setDiscountSaveError(`Enter a discount from 1% to 50% for ${slabCode.replace('_', ' ')}.`);
+      return;
+    }
+    if (Number(savedDiscountDrafts[slabCode]) === discountPercent) return;
+    if (savingDiscountSlab === slabCode) return;
+    if (!token) {
+      setDiscountSaveError('Please sign in again before saving discount slabs.');
+      return;
+    }
+
+    setSavingDiscountSlab(slabCode);
+    setDiscountSaveError('');
+    setDiscountSaveStatus('');
+    try {
+      const resolvedMerchantId = merchantId?.trim() || (await AsyncStorage.getItem('merchant_id'))?.trim();
+      if (!resolvedMerchantId) {
+        setDiscountSaveError('Merchant details are unavailable. Please reload your account and try again.');
+        return;
+      }
+      const updatedSlabs = await updateMerchantDiscountSlabs(
+        resolvedMerchantId,
+        [{ slabCode, discountPercent }],
+        token,
+      );
+      const savedSlab = updatedSlabs.find(item => item.slabCode === slabCode);
+      if (!savedSlab) throw new Error(`The saved discounts are missing ${slabCode}. Please reload and try again.`);
+      const savedValue = String(savedSlab.discountPercent);
+      setDiscountDrafts(previous => ({ ...previous, [slabCode]: savedValue }));
+      setSavedDiscountDrafts(previous => ({ ...previous, [slabCode]: savedValue }));
+      setDiscountSaveStatus(`${slabCode.replace('_', ' ')} saved.`);
+    } catch (error: any) {
+      setDiscountSaveError(error?.message || 'Could not save discount slabs.');
+    } finally {
+      setSavingDiscountSlab(null);
+    }
+  };
+
   const serviceEditOpened = useRef(false);
   useEffect(() => {
     if (params.section === 'services' && !serviceEditOpened.current && !isProfileLoading && !profileError && isMerchant) {
@@ -1470,6 +1554,53 @@ export default function Account() {
               </View>
             </View>
 
+            {/* DISCOUNT */}
+            <View style={styles.card} testID="account-discount-card">
+              <Text style={styles.sectionTitle}>Discount</Text>
+              <Text style={styles.fieldHint}>Set a discount percentage for each bill range (1%–50%). Changes save automatically when you leave a field and apply to future bills.</Text>
+              {discountLoading && <ActivityIndicator color="#FF7900" style={{ marginBottom: 12 }} />}
+              {!!discountError && (
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.discountError}>{discountError}</Text>
+                  <TouchableOpacity onPress={() => void loadDiscountSlabs()} disabled={discountLoading} testID="account-discount-retry">
+                    <Text style={styles.offerImageBtnText}>Retry loading discounts</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+              {DISCOUNT_SLAB_RANGES.map(slab => {
+                const range = slab.maxAmount == null
+                  ? `₹${slab.minAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}+`
+                  : `₹${slab.minAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} – ₹${slab.maxAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                return (
+                  <View key={slab.slabCode} style={styles.fieldGroup} testID={`account-discount-${slab.slabCode.toLowerCase()}`}>
+                    <Text style={styles.label}>{slab.slabCode.replace('_', ' ')} · {range}</Text>
+                    <View style={styles.discountInputRow}>
+                      <TextInput
+                        style={[styles.input, savingDiscountSlab === slab.slabCode && styles.disabledInput]}
+                        value={discountDrafts[slab.slabCode] ?? ''}
+                        onChangeText={value => {
+                          setDiscountSaveError('');
+                          setDiscountSaveStatus('');
+                          setDiscountDrafts(previous => ({ ...previous, [slab.slabCode]: value.replace(/[^0-9.]/g, '').slice(0, 6) }));
+                        }}
+                        editable={!discountLoading && !savingDiscountSlab}
+                        onBlur={() => void saveDiscountSlab(slab.slabCode)}
+                        keyboardType="decimal-pad"
+                        placeholder="Enter discount"
+                        placeholderTextColor="#999"
+                        testID={`account-input-discount-${slab.slabCode.toLowerCase()}`}
+                        accessibilityLabel={`${slab.slabCode.replace('_', ' ')} discount percentage`}
+                      />
+                      <Text style={styles.discountSuffix}>%</Text>
+                    </View>
+                  </View>
+                );
+              })}
+              {!!discountSaveError && <Text style={styles.discountError}>{discountSaveError}</Text>}
+              {savingDiscountSlab && <Text style={styles.fieldHint}>Saving {savingDiscountSlab.replace('_', ' ')}…</Text>}
+              {!!discountSaveStatus && <Text style={styles.discountSaveStatus}>{discountSaveStatus}</Text>}
+            </View>
+
             {/* Off-screen card captured for "Share Image" */}
             {specialOfferList.length > 0 && (
               <View style={styles.offscreen} pointerEvents="none">
@@ -1765,6 +1896,10 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: 16, fontWeight: '700', color: '#1A1A1A', marginBottom: 12, borderBottomWidth: 1, borderBottomColor: '#F0F0F0', paddingBottom: 8 },
   fieldGroup: { marginBottom: 12 },
   fieldHint: { fontSize: 11, color: '#999', marginTop: -6, marginBottom: 12 },
+  discountError: { color: '#B42318', fontSize: 12, marginBottom: 8 },
+  discountInputRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  discountSuffix: { color: '#475569', fontSize: 14, fontWeight: '700' },
+  discountSaveStatus: { color: '#16803C', fontSize: 12, marginTop: 4 },
   packsSection: { marginHorizontal: 16, marginTop: 8 },
   planRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' },
   planPill: {
@@ -1805,6 +1940,7 @@ const styles = StyleSheet.create({
   label: { fontSize: 12, color: '#777', marginBottom: 4 },
   value: { fontSize: 15, fontWeight: '600', color: '#1A1A1A' },
   input: { borderWidth: 1, borderColor: '#DDD', borderRadius: 8, padding: 10, fontSize: 15, color: '#1A1A1A' },
+  disabledInput: { backgroundColor: '#F5F5F5', color: '#777' },
   textArea: { minHeight: 80, textAlignVertical: 'top' },
   selectBtn: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderWidth: 1, borderColor: '#DDD', borderRadius: 8, padding: 12 },
   selectBtnText: { fontSize: 15, color: '#333' },

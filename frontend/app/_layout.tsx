@@ -204,6 +204,7 @@ export default function RootLayout() {
         <Stack.Screen name="payment-history" />
         <Stack.Screen name="rewards" />
         <Stack.Screen name="incoins-history" />
+        <Stack.Screen name="wallet" />
         <Stack.Screen name="merchant-incoin-wallet" />
         <Stack.Screen name="slot-booking" />
         <Stack.Screen name="my-bookings" />

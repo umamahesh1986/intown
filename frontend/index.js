@@ -3,7 +3,7 @@
 console.log('[BOOTSTRAP] Starting DOMException polyfill injection...');
 
 // Import the init module first
-import './app/init.ts';
+import './init.ts';
 
 // Polyfill DOMException IMMEDIATELY before anything else runs
 if (typeof globalThis !== 'undefined' && typeof globalThis.DOMException === 'undefined') {
