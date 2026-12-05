@@ -18,6 +18,12 @@ async function run(platform, available, app) {
 (async () => {
   const android = await run('android', true);
   assert.equal(android.result.updateRequired, true); assert.equal(android.calls.length, 0);
+  const playAvailable = await run('android', { availability: 2, availableVersionCode: 70 });
+  assert.equal(playAvailable.result.updateRequired, true);
+  const playUnknown = await run('android', { availability: 0 });
+  assert.equal(playUnknown.result.checked, false);
+  const playCurrent = await run('android', { availability: 1 });
+  assert.equal(playCurrent.result.checked, true); assert.equal(playCurrent.result.updateRequired, false);
   assert.equal(android.compare('1.10', '1.9.9'), 1); assert.equal(android.compare('1.0', '1.0.0'), 0);
   const app = { trackId: 6766092424, bundleId: 'com.vinodreddy.intownlocal', version: '1.4.0', kind: 'software' };
   const ios = await run('ios', false, app);

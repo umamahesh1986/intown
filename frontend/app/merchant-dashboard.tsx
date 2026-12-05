@@ -272,10 +272,7 @@ export default function MerchantDashboard() {
   const requestLocationOnMount = async () => {
     await loadLocationFromStorage();
 
-    // Respect persisted location — do not overwrite with fresh GPS
-    const persisted = useLocationStore.getState().location;
-    if (persisted) return;
-
+    // Refresh the saved address from the device when the dashboard opens.
     try {
       await getUserLocationWithDetails();
     } catch (error) {

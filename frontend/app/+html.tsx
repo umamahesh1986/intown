@@ -10,6 +10,8 @@ export default function Root({ children }: PropsWithChildren) {
         <meta charSet="utf-8" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+        <link rel="preconnect" href="https://intown-dev.s3.ap-south-1.amazonaws.com" />
+        <link rel="preconnect" href="https://intown-prod.s3.ap-south-1.amazonaws.com" />
         <meta name="theme-color" content="#FF8A00" />
         <meta name="description" content="InTown - Shop Local, Save Instantly" />
         <title>InTown - Shop Local, Save Instantly</title>
