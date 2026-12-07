@@ -1,6 +1,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { createShareImageMiddleware } = require('./share-image-middleware.cjs');
 const shareImage = createShareImageMiddleware();
 
@@ -55,9 +56,21 @@ const server = http.createServer((req, res) => shareImage(req, res, () => {
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
     
-    const content = fs.readFileSync(filePath);
-    res.writeHead(200, { 'Content-Type': contentType });
-    res.end(content);
+    const compressible = ['.html', '.js', '.css', '.json', '.svg', '.map'].includes(ext);
+    const gzip = compressible && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+    const cacheControl = /[\\/]_expo[\\/]static[\\/]/.test(filePath)
+      ? 'public, max-age=31536000, immutable'
+      : ext === '.html' ? 'no-cache' : 'public, max-age=3600';
+    const headers = { 'Content-Type': contentType, 'Cache-Control': cacheControl };
+    if (gzip) {
+      headers['Content-Encoding'] = 'gzip';
+      headers['Vary'] = 'Accept-Encoding';
+    }
+    res.writeHead(200, headers);
+    const stream = fs.createReadStream(filePath);
+    stream.on('error', () => res.destroy());
+    if (gzip) stream.pipe(zlib.createGzip()).pipe(res);
+    else stream.pipe(res);
   } else {
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     res.end('Not Found');

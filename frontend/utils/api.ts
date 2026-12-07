@@ -1097,9 +1097,9 @@ export const getMerchantDetailsById = async (shopId?: string | number | null, fo
 };
 
 // Merges offer fields + gallery (and a first `image`) from /IN/merchant/{id} into each nearby shop.
-export const enrichShopsWithMerchantDetails = async (shops: any[], forceRefresh = false): Promise<any[]> => {
+export const enrichShopsWithMerchantDetails = async (shops: any[], forceRefresh = false, onBatch?: (shops: any[]) => void): Promise<any[]> => {
   const list = Array.isArray(shops) ? shops : [];
-  const out: any[] = new Array(list.length);
+  const out: any[] = [...list];
   const BATCH = 6;
   for (let i = 0; i < list.length; i += BATCH) {
     await Promise.all(
@@ -1119,6 +1119,7 @@ export const enrichShopsWithMerchantDetails = async (shops: any[], forceRefresh 
         };
       }),
     );
+    onBatch?.([...out]);
   }
   return out;
 };

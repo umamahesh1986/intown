@@ -20,6 +20,7 @@ import {
   Text,
   StyleSheet,
   ScrollView,
+  FlatList,
   TextInput,
   TouchableOpacity,
   TouchableWithoutFeedback,
@@ -180,7 +181,9 @@ export default function UserDashboard() {
   const carouselRef = useRef<ScrollView | null>(null);
   const autoPlayTimer = useRef<number | null>(null);
   const categoriesScrollRef = useRef<ScrollView | null>(null);
-  const nearbyScrollRef = useRef<ScrollView | null>(null);
+  const nearbyRequestId = useRef(0);
+  const nearbyLoaded = useRef<{ key: string; at: number } | null>(null);
+  useEffect(() => () => { nearbyRequestId.current += 1; }, []);
   const dashboardScrollRef = useRef<ScrollView | null>(null);
   const nearbySectionY = useRef(0);
 
@@ -261,39 +264,6 @@ export default function UserDashboard() {
   }, [carouselImages]);
 
   const stopCategoriesAutoScroll = () => { };
-  // Merchant carousel infinite auto-scroll (right-to-left)
-  const nearbyAutoScrollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const nearbyScrollPos = useRef(0);
-  const MERCHANT_CARD_WIDTH = 234; // 220 card + 14 gap
-
-  const startNearbyAutoScroll = () => {
-    if (nearbyAutoScrollRef.current) clearInterval(nearbyAutoScrollRef.current);
-    nearbyAutoScrollRef.current = setInterval(() => {
-      if (!nearbyScrollRef.current || nearbyShops.length === 0) return;
-      nearbyScrollPos.current += 1;
-      // Reset to start when scrolled past original list (seamless loop)
-      const totalWidth = nearbyShops.length * MERCHANT_CARD_WIDTH;
-      if (nearbyScrollPos.current >= totalWidth) {
-        nearbyScrollPos.current = 0;
-        nearbyScrollRef.current.scrollTo({ x: 0, animated: false });
-      } else {
-        nearbyScrollRef.current.scrollTo({ x: nearbyScrollPos.current, animated: false });
-      }
-    }, 30);
-  };
-
-  const stopNearbyAutoScroll = () => {
-    if (nearbyAutoScrollRef.current) {
-      clearInterval(nearbyAutoScrollRef.current);
-      nearbyAutoScrollRef.current = null;
-    }
-  };
-
-  useEffect(() => {
-    if (nearbyShops.length > 0) startNearbyAutoScroll();
-    return () => stopNearbyAutoScroll();
-  }, [nearbyShops.length]);
-
   const categoryColumns = [];
   for (let i = 0; i < categories.length; i += 2) {
     categoryColumns.push(categories.slice(i, i + 2));
@@ -301,9 +271,10 @@ export default function UserDashboard() {
 
 
   useFocusEffect(useCallback(() => {
-    if (location?.latitude == null || location?.longitude == null) return;
-    void loadNearbyShops(true);
-  }, [location?.latitude, location?.longitude]));
+    if (isLocationLoading || location?.latitude == null || location?.longitude == null) return;
+    const timer = setTimeout(() => { void loadNearbyShops(); }, 300);
+    return () => { clearTimeout(timer); nearbyRequestId.current += 1; };
+  }, [location?.latitude, location?.longitude, isLocationLoading]));
 
 
   const SEARCH_ITEMS = [
@@ -381,14 +352,7 @@ export default function UserDashboard() {
     // Load stored location first for instant display
     await loadLocationFromStorage();
 
-    // If we already have a persisted location, DO NOT overwrite it.
-    // The user explicitly picked it — we respect that until they change it.
-    const persisted = useLocationStore.getState().location;
-    if (persisted) {
-      return;
-    }
-
-    // No persisted location → try to acquire fresh GPS once
+    // Refresh the saved address from the device when the dashboard opens.
     try {
       const locationResult = await getUserLocationWithDetails();
       if (!locationResult) {
@@ -471,26 +435,25 @@ export default function UserDashboard() {
   };
   //  Load nearby shops using location only
   const loadNearbyShops = async (forceRefresh = false) => {
+    if (location?.latitude == null || location?.longitude == null) return;
+    const key = String(location.latitude) + ',' + String(location.longitude);
+    if (!forceRefresh && nearbyLoaded.current?.key === key && Date.now() - nearbyLoaded.current.at < 5 * 60 * 1000) return;
+    const requestId = ++nearbyRequestId.current;
     try {
-      // location already comes from store
-      if (location?.latitude == null || location?.longitude == null) return;
-
-      const response = await getAllNearbyShops(
-        location.latitude,
-        location.longitude,
-      );
-
-      // backend returns ARRAY, not { data: [] }
+      const response = await getAllNearbyShops(location.latitude, location.longitude);
+      if (requestId !== nearbyRequestId.current) return;
       const list = Array.isArray(response) ? response : [];
-      const enriched = await enrichShopsWithMerchantDetails(list, forceRefresh);
-      setNearbyShops(enriched);
+      setNearbyShops(list);
+      await enrichShopsWithMerchantDetails(list, forceRefresh, (updated) => {
+        if (requestId === nearbyRequestId.current) setNearbyShops(updated);
+      });
+      if (requestId === nearbyRequestId.current) nearbyLoaded.current = { key, at: Date.now() };
     } catch (error) {
-      console.error('Failed to load nearby shops', error);
-      setNearbyShops([]);
+      console.error('Failed to load nearby shops:', error);
+      if (requestId === nearbyRequestId.current) setNearbyShops([]);
+    } finally {
     }
   };
-
-
 
   const handleLogout = () => {
     logout();
@@ -1008,29 +971,16 @@ export default function UserDashboard() {
                 <GradientSectionHeading style={styles.sectionTitle}>INtown Privilege Nearby Shops</GradientSectionHeading>
               </View>
 
-              <ScrollView
-                ref={nearbyScrollRef}
-                style={{ flexGrow: 0, flexShrink: 0 }}
+              <FlatList
                 horizontal
+                data={nearbyShops}
+                keyExtractor={(shop, index) => 'merchant-' + shop.id + '-' + index}
                 showsHorizontalScrollIndicator={false}
-                decelerationRate="fast"
                 contentContainerStyle={{ paddingRight: 16, gap: 14, paddingBottom: 12, alignItems: 'stretch' }}
-                onScrollBeginDrag={() => {
-                  stopNearbyAutoScroll();
-                }}
-                onScroll={(e) => {
-                  nearbyScrollPos.current = e.nativeEvent.contentOffset.x;
-                }}
-                scrollEventThrottle={16}
-                onScrollEndDrag={() => {
-                  setTimeout(() => startNearbyAutoScroll(), 2000);
-                }}
-                onMomentumScrollEnd={(e) => {
-                  nearbyScrollPos.current = e.nativeEvent.contentOffset.x;
-                }}
-              >
-                {/* Render shops 3x for seamless infinite loop */}
-                {[...nearbyShops, ...nearbyShops, ...nearbyShops].map((shop, index) => {
+                initialNumToRender={4}
+                maxToRenderPerBatch={4}
+                windowSize={5}
+                renderItem={({ item: shop, index }) => {
                   const urls = extractImageUrls(shop.image ?? shop.s3ImageUrl);
                   const imageUri = urls[0] ?? (typeof shop.image === 'string' ? shop.image : null);
                   const shopName = shop.businessName || shop.shopName || shop.contactName || 'Shop';
@@ -1040,7 +990,6 @@ export default function UserDashboard() {
 
                   return (
                     <TouchableOpacity
-                      key={`merchant-${shop.id}-${index}`}
                       style={styles.merchantCard}
                       activeOpacity={0.9}
                       onPress={async () => {
@@ -1078,8 +1027,8 @@ export default function UserDashboard() {
                       </View>
                     </TouchableOpacity>
                   );
-                })}
-              </ScrollView>
+                }}
+              />
             </View>
           )}
 

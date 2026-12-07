@@ -4,6 +4,7 @@ import {
   Text,
   StyleSheet,
   ScrollView,
+  FlatList,
   TextInput,
   TouchableOpacity,
   TouchableWithoutFeedback,
@@ -277,7 +278,9 @@ export default function MemberDashboard() {
   const [carouselIndex, setCarouselIndex] = useState(0);
   const carouselRef = useRef<ScrollView | null>(null);
   const categoriesScrollRef = useRef<ScrollView | null>(null);
-  const nearbyScrollRef = useRef<ScrollView | null>(null);
+  const nearbyRequestId = useRef(0);
+  const nearbyLoaded = useRef<{ key: string; at: number } | null>(null);
+  useEffect(() => () => { nearbyRequestId.current += 1; }, []);
   // ================================
 
 
@@ -321,48 +324,13 @@ export default function MemberDashboard() {
 
   //  Call nearby shops API when location is available
   useFocusEffect(useCallback(() => {
-    if (location?.latitude == null || location?.longitude == null) return;
-    void loadNearbyShops(true);
-  }, [location?.latitude, location?.longitude]));
+    if (isLocationLoading || location?.latitude == null || location?.longitude == null) return;
+    const timer = setTimeout(() => { void loadNearbyShops(); }, 300);
+    return () => { clearTimeout(timer); nearbyRequestId.current += 1; };
+  }, [location?.latitude, location?.longitude, isLocationLoading]));
 
   const stopCategoriesAutoScroll = () => { };
   
-  // Merchant carousel infinite auto-scroll (right-to-left)
-  const nearbyAutoScrollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const nearbyScrollPos = useRef(0);
-  const MERCHANT_CARD_WIDTH = 234; // 220 card + 14 gap
-
-  const startNearbyAutoScroll = () => {
-    if (nearbyAutoScrollRef.current) clearInterval(nearbyAutoScrollRef.current);
-    nearbyAutoScrollRef.current = setInterval(() => {
-      if (!nearbyScrollRef.current || nearbyShops.length === 0) return;
-      nearbyScrollPos.current += 1;
-      // Reset to start when scrolled past original list (seamless loop)
-      const totalWidth = nearbyShops.length * MERCHANT_CARD_WIDTH;
-      if (nearbyScrollPos.current >= totalWidth) {
-        nearbyScrollPos.current = 0;
-        nearbyScrollRef.current.scrollTo({ x: 0, animated: false });
-      } else {
-        nearbyScrollRef.current.scrollTo({ x: nearbyScrollPos.current, animated: false });
-      }
-    }, 30);
-  };
-
-  const stopNearbyAutoScroll = () => {
-    if (nearbyAutoScrollRef.current) {
-      clearInterval(nearbyAutoScrollRef.current);
-      nearbyAutoScrollRef.current = null;
-    }
-  };
-
-  // Start auto-scroll when shops are loaded
-  useEffect(() => {
-    if (nearbyShops.length > 0) {
-      startNearbyAutoScroll();
-    }
-    return () => stopNearbyAutoScroll();
-  }, [nearbyShops.length]);
-
   const categoryColumns = [];
   for (let i = 0; i < categories.length; i += 2) {
     categoryColumns.push(categories.slice(i, i + 2));
@@ -544,10 +512,7 @@ export default function MemberDashboard() {
   const requestLocationOnMount = async () => {
     await loadLocationFromStorage();
 
-    // Respect persisted location — do not overwrite with fresh GPS
-    const persisted = useLocationStore.getState().location;
-    if (persisted) return;
-
+    // Refresh the saved address from the device when the dashboard opens.
     try {
       const locationResult = await getUserLocationWithDetails();
       if (!locationResult) {
@@ -667,27 +632,26 @@ export default function MemberDashboard() {
 
   //  Load nearby shops using real API
   const loadNearbyShops = async (forceRefresh = false) => {
-    // location comes from useLocationStore (already implemented)
     if (location?.latitude == null || location?.longitude == null) return;
-
+    const key = String(location.latitude) + ',' + String(location.longitude);
+    if (!forceRefresh && nearbyLoaded.current?.key === key && Date.now() - nearbyLoaded.current.at < 5 * 60 * 1000) return;
+    const requestId = ++nearbyRequestId.current;
     try {
       setIsNearbyLoading(true);
-
-      const response = await getAllNearbyShops(
-        location.latitude,
-        location.longitude
-      );
-
-
+      const response = await getAllNearbyShops(location.latitude, location.longitude);
+      if (requestId !== nearbyRequestId.current) return;
       const list = Array.isArray(response) ? response : [];
-      const enriched = await enrichShopsWithMerchantDetails(list, forceRefresh);
-      setNearbyShops(enriched);
-
+      setNearbyShops(list);
+      setIsNearbyLoading(false);
+      await enrichShopsWithMerchantDetails(list, forceRefresh, (updated) => {
+        if (requestId === nearbyRequestId.current) setNearbyShops(updated);
+      });
+      if (requestId === nearbyRequestId.current) nearbyLoaded.current = { key, at: Date.now() };
     } catch (error) {
       console.error('Failed to load nearby shops:', error);
-      setNearbyShops([]);
+      if (requestId === nearbyRequestId.current) setNearbyShops([]);
     } finally {
-      setIsNearbyLoading(false);
+      if (requestId === nearbyRequestId.current) setIsNearbyLoading(false);
     }
   };
 
@@ -1217,32 +1181,18 @@ export default function MemberDashboard() {
                 <GradientSectionHeading style={styles.sectionTitle}>INtown Privilege Nearby Shops</GradientSectionHeading>
               </View>
 
-              <ScrollView
-                ref={nearbyScrollRef}
-                style={{ flexGrow: 0, flexShrink: 0 }}
+              <FlatList
                 horizontal
+                data={sortSpecialOffersFirst(nearbyShops)}
+                keyExtractor={(shop, index) => 'merchant-' + shop.id + '-' + index}
                 showsHorizontalScrollIndicator={false}
-                decelerationRate="fast"
                 contentContainerStyle={{ paddingRight: 16, gap: 14, paddingBottom: 12, alignItems: 'stretch' }}
-                onScrollBeginDrag={() => {
-                  stopNearbyAutoScroll();
-                }}
-                onScroll={(e) => {
-                  nearbyScrollPos.current = e.nativeEvent.contentOffset.x;
-                }}
-                scrollEventThrottle={16}
-                onScrollEndDrag={() => {
-                  // Resume auto-scroll after user stops swiping
-                  setTimeout(() => startNearbyAutoScroll(), 2000);
-                }}
-                onMomentumScrollEnd={(e) => {
-                  nearbyScrollPos.current = e.nativeEvent.contentOffset.x;
-                }}
-              >
-                {/* Render shops 3x for seamless infinite loop — special-offer merchants first */}
-                {(() => { const ordered = sortSpecialOffersFirst(nearbyShops); return [...ordered, ...ordered, ...ordered]; })().map((shop, index) => (
+                initialNumToRender={4}
+                maxToRenderPerBatch={4}
+                windowSize={5}
+                renderItem={({ item: shop, index }) => {
+                  return (
                   <NearbyMerchantCard
-                    key={`merchant-${shop.id}-${index}`}
                     shop={shop}
                     testID={`nearby-merchant-${shop.id}-${index}`}
                     onPress={async (s) => {
@@ -1254,8 +1204,9 @@ export default function MemberDashboard() {
                       });
                     }}
                   />
-                ))}
-              </ScrollView>
+                  );
+                }}
+              />
             </View>
           )}
 

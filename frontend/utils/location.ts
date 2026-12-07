@@ -70,7 +70,7 @@ export const getCurrentCoordinates = async (): Promise<{ latitude: number; longi
       return new Promise((resolve) => {
         if (!navigator.geolocation) {
           console.warn('Geolocation not supported on this browser');
-          resolve({ latitude: DEFAULT_LOCATION.latitude, longitude: DEFAULT_LOCATION.longitude });
+          resolve(null);
           return;
         }
         
@@ -83,35 +83,14 @@ export const getCurrentCoordinates = async (): Promise<{ latitude: number; longi
           },
           (error) => {
             console.warn('Browser geolocation error:', error.message);
-            resolve({ latitude: DEFAULT_LOCATION.latitude, longitude: DEFAULT_LOCATION.longitude });
+            resolve(null);
           },
           { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
         );
       });
     }
     
-    // Mobile: Use expo-location with timeout
-    // Try last known position first (instant, no GPS wait)
-    try {
-      const lastKnown = await withTimeout(
-        Location.getLastKnownPositionAsync(),
-        3000,
-        null
-      );
-      if (lastKnown) {
-        console.log('Using last known position');
-        return {
-          latitude: lastKnown.coords.latitude,
-          longitude: lastKnown.coords.longitude,
-        };
-      }
-    } catch (e) {
-      console.log('getLastKnownPositionAsync not available, using getCurrentPositionAsync');
-    }
-
-    // Fall back to getCurrentPositionAsync with timeout - use High accuracy
-    // so we get an exact lat/lng that yields a proper area name (not a coarse
-    // Plus Code) on reverse geocoding.
+    // Request a fresh fix so the displayed address reflects the device location.
     const position = await withTimeout(
       Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.High,
@@ -300,7 +279,16 @@ export const reverseGeocode = async (
  * Get user's current location with full details
  * This is the main function to call from components
  */
-export const getUserLocationWithDetails = async (): Promise<LocationDetails | null> => {
+let locationRequest: Promise<LocationDetails | null> | null = null;
+
+export const getUserLocationWithDetails = (): Promise<LocationDetails | null> => {
+  if (!locationRequest) {
+    locationRequest = fetchUserLocationWithDetails().finally(() => { locationRequest = null; });
+  }
+  return locationRequest;
+};
+
+const fetchUserLocationWithDetails = async (): Promise<LocationDetails | null> => {
   const store = useLocationStore.getState();
   
   try {

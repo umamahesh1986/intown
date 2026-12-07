@@ -9,13 +9,14 @@ import { getTrendingTaps } from '../utils/offerAnalytics';
 interface DealsStripProps {
   shops: any[];
   onPressShop: (shop: any) => void;
+  loading?: boolean;
 }
 
 const formatKm = (d: any) => (typeof d === 'number' && isFinite(d) ? `${d.toFixed(1)} km` : '');
 
 // Horizontal "Deals near you" row for the member home — only shops with an active special offer,
 // ranked by taps in the last 7 days (trending first), then by the original (distance) order.
-export const DealsStrip = ({ shops, onPressShop }: DealsStripProps) => {
+export const DealsStrip = ({ shops, onPressShop, loading = false }: DealsStripProps) => {
   const { fontScale } = useWindowDimensions();
   const [now, setNow] = useState(Date.now());
   const [showAll, setShowAll] = useState(false);
@@ -40,13 +41,15 @@ export const DealsStrip = ({ shops, onPressShop }: DealsStripProps) => {
     return () => {
       alive = false;
     };
-  }, [idsKey]);
+  }, [idsKey, loading]);
 
   const deals = useMemo(
     () => [...baseDeals].sort((a, b) => (taps[String(b.shop.id)] || 0) - (taps[String(a.shop.id)] || 0)),
     [baseDeals, taps],
   );
-  if (deals.length === 0) return null;
+  if (deals.length === 0) {
+    return loading ? <View style={{ height: 306 * Math.max(1, fontScale) }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" /> : null;
+  }
   const fullWidth = showAll || deals.length === 1;
 
   return (
@@ -59,7 +62,7 @@ export const DealsStrip = ({ shops, onPressShop }: DealsStripProps) => {
             <Text style={styles.countText} testID="deals-strip-count">{deals.length} Active</Text>
           </View>
         </View>
-        <TouchableOpacity onPress={() => setShowAll(value => !value)} accessibilityRole="button" accessibilityLabel={showAll ? 'Show fewer nearby deals' : 'See all nearby deals'} testID="deals-see-all"><Text style={styles.seeAll}>{showAll ? 'Show less' : 'Show all'}</Text></TouchableOpacity>
+        <TouchableOpacity onPress={() => setShowAll(value => !value)} accessibilityRole="button" accessibilityLabel={showAll ? 'Show less nearby deals' : 'Show all nearby deals'} testID="deals-see-all"><Text style={styles.seeAll}>{showAll ? 'Show less' : 'Show all'}</Text></TouchableOpacity>
       </View>
       <ScrollView horizontal={!fullWidth} nestedScrollEnabled style={{ height: (showAll ? Math.min(deals.length, 3) * 254 : 256) * Math.max(1, fontScale), flexGrow: 0 }} showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.row, fullWidth && styles.allRow]}>
         {deals.map(({ shop, offers }) => {

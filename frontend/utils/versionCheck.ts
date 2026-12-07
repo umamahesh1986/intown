@@ -41,10 +41,19 @@ export const checkForUpdate = async (): Promise<VersionCheckResult> => {
   if (!isVersion(installedVersion) || !Application.applicationId) return unknown;
   try {
     if (Platform.OS === 'android') {
-      if (Application.applicationId !== ANDROID_PACKAGE_ID || !NativeModules.StoreUpdate?.check) return unknown;
-      const available = await NativeModules.StoreUpdate.check();
-      if (typeof available !== 'boolean') return unknown;
-      return { ...unknown, checked: true, updateRequired: available, storeUrl: STORE_URLS.androidWeb };
+      if (Application.applicationId !== ANDROID_PACKAGE_ID || !NativeModules.StoreUpdate?.check) {
+        console.warn('[VersionCheck] Play update module is unavailable or the application ID does not match. A new native build is required.');
+        return unknown;
+      }
+      const result = await NativeModules.StoreUpdate.check();
+      // Older builds returned a boolean. New builds distinguish unknown from no update.
+      if (typeof result === 'boolean') return { ...unknown, checked: true, updateRequired: result, storeUrl: STORE_URLS.androidWeb };
+      if (!result || !Number.isInteger(result.availability) || result.availability === 0) {
+        console.warn('[VersionCheck] Google Play could not determine update availability.', { installedVersion, installedBuild });
+        return unknown;
+      }
+      console.log('[VersionCheck] Play availability', { installedVersion, installedBuild, availability: result.availability, availableVersionCode: result.availableVersionCode });
+      return { ...unknown, checked: true, updateRequired: result.availability === 2, storeUrl: STORE_URLS.androidWeb };
     }
     if (Platform.OS === 'ios') {
       if (!NativeModules.Storefront?.country) return unknown;

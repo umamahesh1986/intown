@@ -4,7 +4,7 @@ import { MerchantServiceSettings } from '../components/MerchantServiceSettings';
 import { MerchantProfileHeader } from '../components/MerchantProfileHeader';
 import { normalizeMerchantSales } from '../utils/merchantSales';
 import { MerchantCardAccent, merchantCardSurface } from '../components/MerchantCardAccent';
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -309,7 +309,7 @@ export default function DualDashboard() {
   const [isCustomerLoading, setIsCustomerLoading] = useState(false);
   const [isMerchantLoading, setIsMerchantLoading] = useState(false);
   const [nearbyShops, setNearbyShops] = useState<any[]>([]);
-  const [isNearbyLoading, setIsNearbyLoading] = useState(false);
+  const [isNearbyLoading, setIsNearbyLoading] = useState(true);
   const [merchantDetails, setMerchantDetails] = useState<MerchantDetails | null>(null);
   const [isMerchantDetailsLoading, setIsMerchantDetailsLoading] = useState(false);
   const [merchantImages, setMerchantImages] = useState<string[]>([]);
@@ -320,6 +320,8 @@ export default function DualDashboard() {
   // Location store
   const location = useLocationStore((state) => state.location);
   const isLocationLoading = useLocationStore((state) => state.isLoading);
+  const locationError = useLocationStore((state) => state.error);
+  useEffect(() => { if (locationError && !location) setIsNearbyLoading(false); }, [locationError, location]);
   const loadLocationFromStorage = useLocationStore((state) => state.loadFromStorage);
 
   // Location modal states
@@ -335,47 +337,25 @@ export default function DualDashboard() {
   const placeholderAnim = useRef(new Animated.Value(0)).current;
   const dropdownAnim = useRef(new Animated.Value(0)).current;
   const contentScrollRef = useRef<ScrollView | null>(null);
-  const nearbyScrollRef = useRef<ScrollView | null>(null);
-  const nearbyAutoScrollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const nearbyScrollPos = useRef(0);
-  const MERCHANT_CARD_WIDTH = 234; // 220 card + 14 gap
+  const nearbyRequestId = useRef(0);
+  const nearbyLoaded = useRef<{ key: string; at: number } | null>(null);
   const [showSupportModal, setShowSupportModal] = useState(false);
   const [showOffersModal, setShowOffersModal] = useState(false);
   const [showAllTransactions, setShowAllTransactions] = useState(false);
   const CARD_WIDTH = 172;
+  const orderedNearbyShops = useMemo(() => sortSpecialOffersFirst(nearbyShops), [nearbyShops]);
+  // Keep offscreen category images unloaded until their column is visible.
+  const [visibleCategoryColumns, setVisibleCategoryColumns] = useState<Set<number>>(() => new Set([0, 1, 2, 3]));
+  const categoryViewability = useRef({ itemVisiblePercentThreshold: 10 }).current;
+  const onCategoryViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: Array<{ index: number | null }> }) => {
+    setVisibleCategoryColumns(previous => {
+      const next = new Set(previous);
+      viewableItems.forEach(item => { if (item.index != null) next.add(item.index); });
+      return next.size === previous.size ? previous : next;
+    });
+  }).current;
 
-
-
-  const startNearbyAutoScroll = () => {
-    if (nearbyAutoScrollRef.current) clearInterval(nearbyAutoScrollRef.current);
-    nearbyAutoScrollRef.current = setInterval(() => {
-      if (!nearbyScrollRef.current || nearbyShops.length === 0) return;
-      nearbyScrollPos.current += 1;
-      const totalWidth = nearbyShops.length * MERCHANT_CARD_WIDTH;
-      if (nearbyScrollPos.current >= totalWidth) {
-        nearbyScrollPos.current = 0;
-        nearbyScrollRef.current.scrollTo({ x: 0, animated: false });
-      } else {
-        nearbyScrollRef.current.scrollTo({ x: nearbyScrollPos.current, animated: false });
-      }
-    }, 30);
-  };
-
-  const stopNearbyAutoScroll = () => {
-    if (nearbyAutoScrollRef.current) {
-      clearInterval(nearbyAutoScrollRef.current);
-      nearbyAutoScrollRef.current = null;
-    }
-  };
-
-  useEffect(() => {
-    if (nearbyShops.length > 0 && activeTab === 'customer') {
-      startNearbyAutoScroll();
-    } else {
-      stopNearbyAutoScroll();
-    }
-    return () => stopNearbyAutoScroll();
-  }, [nearbyShops.length, activeTab]);
+  useEffect(() => () => { nearbyRequestId.current += 1; }, []);
 
   const categoryColumns = [];
   for (let i = 0; i < categories.length; i += 2) {
@@ -433,13 +413,14 @@ export default function DualDashboard() {
   );
 
   useFocusEffect(useCallback(() => {
-    if (location?.latitude == null || location?.longitude == null) return;
-    void loadNearbyShops(true);
-  }, [location?.latitude, location?.longitude]));
+    if (isLocationLoading || location?.latitude == null || location?.longitude == null) return;
+    const timer = setTimeout(() => { void loadNearbyShops(); }, 300);
+    return () => { clearTimeout(timer); nearbyRequestId.current += 1; };
+  }, [location?.latitude, location?.longitude, isLocationLoading]));
 
   // Refresh after returning from Account as well as on the first visit.
   useFocusEffect(useCallback(() => {
-    if (!merchantId) return;
+    if (!merchantId || activeTab !== 'merchant') return;
 
     const fetchMerchantDetails = async () => {
       setIsMerchantDetailsLoading(true);
@@ -477,17 +458,14 @@ export default function DualDashboard() {
     };
 
     fetchMerchantDetails();
-  }, [merchantId]));
+  }, [merchantId, activeTab]));
 
 
   // Request location permission on mount
   const requestLocationOnMount = async () => {
     await loadLocationFromStorage();
 
-    // Respect persisted location — do not overwrite with fresh GPS
-    const persisted = useLocationStore.getState().location;
-    if (persisted) return;
-
+    // Refresh the saved address from the device when the dashboard opens.
     try {
       await getUserLocationWithDetails();
     } catch (error) {
@@ -537,21 +515,24 @@ export default function DualDashboard() {
 
   const loadNearbyShops = async (forceRefresh = false) => {
     if (location?.latitude == null || location?.longitude == null) return;
-
+    const key = String(location.latitude) + ',' + String(location.longitude);
+    if (!forceRefresh && nearbyLoaded.current?.key === key && Date.now() - nearbyLoaded.current.at < 5 * 60 * 1000) return;
+    const requestId = ++nearbyRequestId.current;
     try {
       setIsNearbyLoading(true);
-      const response = await getAllNearbyShops(
-        location.latitude,
-        location.longitude,
-      );
+      const response = await getAllNearbyShops(location.latitude, location.longitude);
+      if (requestId !== nearbyRequestId.current) return;
       const list = Array.isArray(response) ? response : [];
-      const enriched = await enrichShopsWithMerchantDetails(list, forceRefresh);
-      setNearbyShops(enriched);
+      setNearbyShops(list);
+      await enrichShopsWithMerchantDetails(list, forceRefresh, (updated) => {
+        if (requestId === nearbyRequestId.current) setNearbyShops(updated);
+      });
+      if (requestId === nearbyRequestId.current) nearbyLoaded.current = { key, at: Date.now() };
     } catch (error) {
       console.error('Failed to load nearby shops:', error);
-      setNearbyShops([]);
+      if (requestId === nearbyRequestId.current) setNearbyShops([]);
     } finally {
-      setIsNearbyLoading(false);
+      if (requestId === nearbyRequestId.current) setIsNearbyLoading(false);
     }
   };
 
@@ -785,10 +766,10 @@ export default function DualDashboard() {
       }
     };
 
-    if (merchantId) {
+    if (merchantId && activeTab === 'merchant') {
       fetchMerchantSales(merchantId);
     }
-  }, [merchantId, token, salesRefresh, transactionRefresh]));
+  }, [merchantId, token, salesRefresh, transactionRefresh, activeTab]));
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -1041,6 +1022,7 @@ export default function DualDashboard() {
               <Ionicons name="search-outline" size={20} color="#9E9E9E" style={{ marginRight: 12 }} />
               <TextInput
                 style={styles.searchInput}
+                accessibilityLabel="Search for products or shops"
                 placeholder=""
                 placeholderTextColor="#999999"
                 value={searchQuery}
@@ -1220,6 +1202,7 @@ export default function DualDashboard() {
         {activeTab === 'customer' && (
           <DealsStrip
             shops={nearbyShops}
+            loading={isNearbyLoading || isLocationLoading}
             onPressShop={async (shop) => {
               trackOfferEvent(shop?.id, 'TAP', 'deals_strip');
               await setNavShop(shop);
@@ -1242,16 +1225,24 @@ export default function DualDashboard() {
             </View>
             {/* <Text style={styles.normalText}>(Complete list will be displayed once stores onboarded):</Text> */}
             {categories.length > 0 ? (
-              <ScrollView
+              <FlatList
+                data={categoryColumns}
+                extraData={visibleCategoryColumns}
+                viewabilityConfig={categoryViewability}
+                onViewableItemsChanged={onCategoryViewableItemsChanged}
+                keyExtractor={(_, index) => String(index)}
+                initialNumToRender={4}
+                maxToRenderPerBatch={4}
+                windowSize={3}
+                removeClippedSubviews={true}
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 snapToInterval={CATEGORY_CARD_WIDTH + CATEGORY_CARD_GAP}
                 decelerationRate="fast"
                 style={{ flexGrow: 0, flexShrink: 0 }}
                 contentContainerStyle={styles.categoriesCarouselContent}
-              >
-                {categoryColumns.map((column, columnIndex) => (
-                  <View key={`col-${columnIndex}`} style={styles.categoryColumn}>
+                renderItem={({ item: column, index: columnIndex }) => (
+                  <View style={styles.categoryColumn}>
                     {column.map((category, rowIndex) => {
                       const index = columnIndex * 2 + rowIndex;
                       return (
@@ -1271,19 +1262,22 @@ export default function DualDashboard() {
                           activeOpacity={0.8}
                         >
                           <View style={styles.categoryImageContainer}>
-                            <Image
-                              source={getCategoryImage(category, index)}
-                              style={styles.categoryImage}
-                              resizeMode="cover"
-                            />
+                            {visibleCategoryColumns.has(columnIndex) && (
+                              <Image
+                                source={getCategoryImage(category, index)}
+                                style={styles.categoryImage}
+                                resizeMode="cover"
+                              />
+                            )}
                           </View>
                           <Text style={styles.categoryName} numberOfLines={2}>{category.name}</Text>
                         </TouchableOpacity>
                       );
                     })}
                   </View>
-                ))}
-              </ScrollView>
+                )}
+              />
+
             ) : (
               <Text style={styles.noCategoriesText}>No categories available</Text>
             )}
@@ -1377,44 +1371,30 @@ export default function DualDashboard() {
               <GradientSectionHeading style={styles.sectionTitle}>INtown Privilege Nearby Shops</GradientSectionHeading>
             </View>
 
-            <ScrollView
-              ref={nearbyScrollRef}
-                style={{ flexGrow: 0, flexShrink: 0 }}
+            <FlatList
               horizontal
+              data={orderedNearbyShops}
+              keyExtractor={(shop, index) => 'merchant-' + shop.id + '-' + index}
               showsHorizontalScrollIndicator={false}
-              decelerationRate="fast"
               contentContainerStyle={{ paddingRight: 16, gap: 14, paddingBottom: 12, alignItems: 'stretch' }}
-              onScrollBeginDrag={() => {
-                stopNearbyAutoScroll();
-              }}
-              onScroll={(e) => {
-                nearbyScrollPos.current = e.nativeEvent.contentOffset.x;
-              }}
-              scrollEventThrottle={16}
-              onScrollEndDrag={() => {
-                setTimeout(() => startNearbyAutoScroll(), 2000);
-              }}
-              onMomentumScrollEnd={(e) => {
-                nearbyScrollPos.current = e.nativeEvent.contentOffset.x;
-              }}
-            >
-              {/* Render shops 3x for seamless infinite loop — special-offer merchants first */}
-              {(() => { const ordered = sortSpecialOffersFirst(nearbyShops); return [...ordered, ...ordered, ...ordered]; })().map((shop, index) => (
+              initialNumToRender={4}
+              maxToRenderPerBatch={4}
+              windowSize={5}
+              renderItem={({ item: shop, index }) => (
                 <NearbyMerchantCard
-                  key={`merchant-${shop.id}-${index}`}
                   shop={shop}
-                  testID={`nearby-merchant-${shop.id}-${index}`}
-                  onPress={async (s) => {
-                    if (hasSpecialOffer(s)) trackOfferEvent(s.id, 'TAP', 'shop_list');
-                    await setNavShop(s);
+                  testID={'nearby-merchant-' + shop.id + '-' + index}
+                  onPress={async (selected) => {
+                    if (hasSpecialOffer(selected)) trackOfferEvent(selected.id, 'TAP', 'shop_list');
+                    await setNavShop(selected);
                     router.push({
                       pathname: '/member-shop-details',
-                      params: { shopId: String(s.id), categoryId: '', source: 'dual' },
+                      params: { shopId: String(selected.id), categoryId: '', source: 'dual' },
                     });
                   }}
                 />
-              ))}
-            </ScrollView>
+              )}
+            />
           </View>
         )}
 
