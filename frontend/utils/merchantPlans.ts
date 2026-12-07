@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export type MerchantPlanId = 'START' | 'LAUNCH';
+export type MerchantPlanId = 'FREE' | 'START' | 'LAUNCH';
 
 export interface MerchantPlanFeature {
   label: string;
@@ -20,6 +20,13 @@ export const MERCHANT_GST_RATE = 0.18;
 
 // Single source of truth for merchant packs (registration + Privilege page + My Account)
 export const MERCHANT_PLANS: MerchantPlan[] = [
+  {
+    id: 'FREE',
+    name: 'FREE',
+    basePrice: 0,
+    tagline: 'Complete registration without payment',
+    features: [],
+  },
   {
     id: 'START',
     name: 'START',
@@ -68,7 +75,7 @@ export const MERCHANT_PLANS: MerchantPlan[] = [
 export const getMerchantPlanById = (id?: string | null): MerchantPlan | null =>
   MERCHANT_PLANS.find((p) => p.id === (id || '').toUpperCase()) ?? null;
 
-export const merchantPlanRank = (id?: MerchantPlanId | null) => (id === 'LAUNCH' ? 2 : id === 'START' ? 1 : 0);
+export const merchantPlanRank = (id?: MerchantPlanId | null) => (id === 'LAUNCH' ? 2 : id === 'START' ? 1 : id === 'FREE' ? 0 : 0);
 
 // Price incl. 18% GST, rounded to paise
 export const merchantPlanTotal = (plan: MerchantPlan) => Math.round(plan.basePrice * (1 + MERCHANT_GST_RATE) * 100) / 100;

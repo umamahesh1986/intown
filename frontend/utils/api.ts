@@ -312,7 +312,9 @@ export const registerMerchant = async (merchantData: any) => {
       businessCategory: merchantData.businessCategory,
       description: merchantData.description,
       fromYears: merchantData.fromYears,
+      yearsInBusiness: merchantData.yearsInBusiness ?? merchantData.fromYears,
       branchesOfBusiness: merchantData.branchesOfBusiness,
+      branches: merchantData.branches ?? merchantData.branchesOfBusiness,
       email: merchantData.email,
       phoneNumber: cleanPhone,
       pincode: merchantData.pincode,
@@ -325,8 +327,10 @@ export const registerMerchant = async (merchantData: any) => {
       subscriptionPlan: merchantData.subscriptionPlan,
       isPickupEnabled: merchantData.isPickupEnabled === true,
       isSlotBookingEnabled: merchantData.isSlotBookingEnabled === true,
+      pickAtShopAvailable: merchantData.isPickupEnabled === true,
+      slotBookingAvailable: merchantData.isSlotBookingEnabled === true,
       images: merchantData.images || [],
-      agreedToTerms: merchantData.agreedToTerms,
+      shopImages: merchantData.shopImages || merchantData.images || [],
       categoryList: merchantData.categoryList || [],
       productIds: merchantData.productIds || [],
       productNames: merchantData.productNames || [],
@@ -334,13 +338,43 @@ export const registerMerchant = async (merchantData: any) => {
       closeAt: merchantData.closeAt || '',
       breakStartAt: merchantData.breakStartAt || '',
       breakEndAt: merchantData.breakEndAt || '',
-      weekOff: merchantData.weekOff || '',
-      offer: merchantData.offer || '',
+      weekOff: Array.isArray(merchantData.weekOffList)
+        ? merchantData.weekOffList
+        : Array.isArray(merchantData.weekOff)
+          ? merchantData.weekOff
+          : typeof merchantData.weekOff === 'string' && merchantData.weekOff
+            ? merchantData.weekOff.split(',').map((day: string) => day.trim()).filter((day: string) => day && day !== 'None')
+            : [],
+      weekOffText: merchantData.weekOffText ?? (typeof merchantData.weekOff === 'string' ? merchantData.weekOff : ''),
+      openTime: merchantData.openTime ?? merchantData.openAt ?? '',
+      closeTime: merchantData.closeTime ?? merchantData.closeAt ?? '',
+      breakStart: merchantData.breakStart ?? merchantData.breakStartAt ?? '',
+      breakEnd: merchantData.breakEnd ?? merchantData.breakEndAt ?? '',
+      weekOffList: Array.isArray(merchantData.weekOff)
+        ? merchantData.weekOff
+        : typeof merchantData.weekOff === 'string' && merchantData.weekOff
+          ? merchantData.weekOff.split(',').map((day: string) => day.trim()).filter(Boolean)
+          : [],
+      discountAmount: merchantData.discountAmount,
+      bankAccountName: merchantData.bankAccountName ?? merchantData.bankDetails?.accountHolderName,
+      bankAccountNumber: merchantData.bankAccountNumber ?? merchantData.bankDetails?.accountNumber,
+      bankIfsc: merchantData.bankIfsc ?? merchantData.bankDetails?.ifscCode,
+      bankDetails: merchantData.bankDetails,
+      agreedToTerms: merchantData.agreedToTerms ?? merchantData.termsAccepted,
+      termsAccepted: merchantData.termsAccepted ?? merchantData.agreedToTerms,
+      termsAcceptedAt: merchantData.termsAcceptedAt,
+      termsVersion: merchantData.termsVersion,
+      privacyConsent: merchantData.privacyConsent,
+      joiningFee: merchantData.joiningFee,
+      joiningFeePaid: merchantData.joiningFeePaid,
+      razorpayPaymentId: merchantData.razorpayPaymentId,
+      razorpayOrderId: merchantData.razorpayOrderId,
+      razorpaySignature: merchantData.razorpaySignature,
       specialOffers: merchantData.specialOffers || [],
     };
     
     
-    const response = await axios.post(`${INTOWN_API_BASE}/merchant/`, payload, {
+    const response = await axios.post(`${INTOWN_API_BASE}/merchants/register`, payload, {
       timeout: 30000,
       headers: {
         "Content-Type": "application/json",

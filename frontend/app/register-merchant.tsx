@@ -35,21 +35,22 @@ import { styles } from '../styles/register-merchant.styles';
 import { MERCHANT_PLANS, MERCHANT_GST_RATE, MerchantPlanId, setMerchantPlan } from '../utils/merchantPlans';
 import { loadRazorpayWebScript, openRazorpayWeb } from '../utils/razorpayWeb';
 import { validateBreakTimes } from '../utils/businessTimings';
-import { LEGAL_CONTENT } from '../utils/legalContent';
-import { LegalDocumentModal } from '../components/LegalDocumentModal';
+import { BankDetails } from '../components/BankDetails';
+import {
+  validateBankAccountNumbers,
+  validateDiscountAmount,
+  validateEmail,
+  validateIfscCode,
+  validatePhoneNumber,
+  validatePincode,
+  validateReferredBy,
+} from '../validation/merchantRegistrationSchema';
 
 
 
 
 
 export default function RegisterMerchant() {
-  const DUMMY_CATEGORIES = [
-    { id: 1, name: 'Grocery' },
-    { id: 2, name: 'Fruits & Vegetables' },
-    { id: 3, name: 'Medical Store' },
-    { id: 4, name: 'Bakery' },
-  ];
-
   const router = useRouter();
   const params = useLocalSearchParams<{
     latitude?: string;
@@ -59,6 +60,7 @@ export default function RegisterMerchant() {
   const returnTo = params.returnTo ?? '/login';
   const { setUserType, user } = useAuthStore();
   const draftKey = 'register_merchant_draft';
+  const TERMS_VERSION = '2026-12-05';
 
   /* ================= ORIGINAL STATES (UNCHANGED) ================= */
 
@@ -88,7 +90,12 @@ export default function RegisterMerchant() {
   const [breakEndAt, setBreakEndAt] = useState('');
   const timingErrors = validateBreakTimes(openAt, closeAt, breakStartAt, breakEndAt);
   const [weekOff, setWeekOff] = useState('');
-  const [offer, setOffer] = useState('');
+  const [discountAmount, setDiscountAmount] = useState('');
+  const [bankAccountName, setBankAccountName] = useState('');
+  const [bankAccountNumber, setBankAccountNumber] = useState('');
+  const [confirmBankAccountNumber, setConfirmBankAccountNumber] = useState('');
+  const [bankIfsc, setBankIfsc] = useState('');
+  const [kycDocuments, setKycDocuments] = useState<Record<string, string>>({});
   const [isPickupEnabled, setPickupEnabled] = useState(false);
   const [isSlotBookingEnabled, setSlotBookingEnabled] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState<string | null>(null);
@@ -245,14 +252,14 @@ export default function RegisterMerchant() {
     }
   };
   const [agreedToTerms, setAgreedToTerms] = useState(false);
-  const [showTerms, setShowTerms] = useState(false);
+  const [agreedToPrivacyConsent, setAgreedToPrivacyConsent] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState<any>({});
 
   /* ================= JOINING FEE PAYMENT STATE ================= */
   const GST_RATE = 1 + MERCHANT_GST_RATE;
   const PLANS = MERCHANT_PLANS;
-  const [selectedPlanId, setSelectedPlanId] = useState<MerchantPlanId>('LAUNCH');
+  const [selectedPlanId, setSelectedPlanId] = useState<MerchantPlanId>('FREE');
   const selectedPlan = PLANS.find(p => p.id === selectedPlanId) || PLANS[0];
   const JOINING_FEE_AMOUNT = Math.round(selectedPlan.basePrice * GST_RATE * 100) / 100;
   const RAZORPAY_KEY_ID = 'rzp_live_RrNfvARmKIkZ7C';
@@ -296,13 +303,20 @@ export default function RegisterMerchant() {
     contactName.trim().length > 0 &&
     selectedCategoryId !== null &&
     description.trim().length > 0 &&
-    yearsInBusiness.trim().length > 0 &&
-    branches.trim().length > 0 &&
+    /^\d+$/.test(yearsInBusiness.trim()) &&
+    Number(yearsInBusiness) >= 0 &&
+    /^\d+$/.test(branches.trim()) &&
+    Number(branches) >= 1 &&
     pincode.trim().length > 0 &&
     location !== null && location.latitude !== undefined && location.longitude !== undefined &&
     introducedByValid &&
-    paymentCompleted &&
-    agreedToTerms && Object.keys(timingErrors).length === 0;
+    (selectedPlanId === 'FREE' || paymentCompleted) &&
+    !!discountAmount && Number(discountAmount) >= 100 && Number(discountAmount) <= 99999 &&
+    !!bankAccountName.trim() && !!bankAccountNumber && bankAccountNumber === confirmBankAccountNumber &&
+    /^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(bankIfsc) &&
+    agreedToTerms &&
+    agreedToPrivacyConsent &&
+    Object.keys(timingErrors).length === 0;
 
   // Fields required BEFORE the merchant can pay the joining fee.
   // Kept lightweight so the button becomes clickable as soon as the
@@ -312,6 +326,7 @@ export default function RegisterMerchant() {
     !paymentCompleted &&
     !isPaying &&
     agreedToTerms &&
+    agreedToPrivacyConsent &&
     businessName.trim().length > 0 &&
     contactName.trim().length > 0 &&
     selectedCategoryId !== null;
@@ -414,16 +429,14 @@ export default function RegisterMerchant() {
       } else if (Array.isArray(data?.data) && data.data.length > 0) {
         finalCategories = data.data;
       } else {
-        finalCategories = DUMMY_CATEGORIES;
+        finalCategories = [];
       }
 
       setCategories(finalCategories);
 
     } catch (err) {
-      console.warn('Category API failed, using dummy categories');
-
-      setCategories(DUMMY_CATEGORIES);
-
+      console.warn('Category API failed');
+      setCategories([]);
     }
   };
 
@@ -547,7 +560,10 @@ export default function RegisterMerchant() {
         breakStartAt,
         breakEndAt,
         weekOff,
-        offer,
+        weekOffList: weekOff
+          ? weekOff.split(',').map((day) => day.trim()).filter(Boolean)
+          : [],
+        discountAmount,
         isPickupEnabled,
         isSlotBookingEnabled,
       };
@@ -599,7 +615,7 @@ export default function RegisterMerchant() {
       setBreakStartAt(draft.breakStartAt ?? '');
       setBreakEndAt(draft.breakEndAt ?? '');
       setWeekOff(draft.weekOff ?? '');
-      setOffer(draft.offer ?? '');
+      setDiscountAmount(draft.discountAmount ?? '');
       setPickupEnabled(draft.isPickupEnabled === true);
       setSlotBookingEnabled(draft.isSlotBookingEnabled === true);
       if (draft.isPickupEnabled === true || draft.isSlotBookingEnabled === true) setSelectedPlanId('LAUNCH');
@@ -715,32 +731,34 @@ export default function RegisterMerchant() {
 
   const validateForm = () => {
     const newErrors: any = { ...timingErrors };
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     // BUSINESS
-    if (!contactName) newErrors.contactName = 'Required';
-    if (!businessCategory) newErrors.businessCategory = 'Required';
+    if (!contactName.trim()) newErrors.contactName = 'Required';
+    if (!businessName.trim()) newErrors.businessName = 'Required';
+    if (!businessCategory || selectedCategoryId === null) newErrors.businessCategory = 'Select a category';
+    if (!description.trim()) newErrors.description = 'Required';
+    else if (description.length > 250) newErrors.description = 'Maximum 250 characters';
     if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)) {
       newErrors.location = 'Required';
     }
     // YEARS IN BUSINESS
     if (!yearsInBusiness) {
       newErrors.yearsInBusiness = 'Required';
-    } else if (isNaN(Number(yearsInBusiness))) {
-      newErrors.yearsInBusiness = 'Must be a number';
+    } else if (!/^\d+$/.test(yearsInBusiness.trim()) || Number(yearsInBusiness) < 0) {
+      newErrors.yearsInBusiness = 'Must be a non-negative whole number';
     }
 
     // BRANCHES
     if (!branches) {
       newErrors.branches = 'Required';
-    } else if (isNaN(Number(branches))) {
-      newErrors.branches = 'Must be a number';
+    } else if (!/^\d+$/.test(branches.trim()) || Number(branches) < 1) {
+      newErrors.branches = 'Minimum 1 branch required';
     }
 
 
 
     // EMAIL (optional)
-    if (email && !emailRegex.test(email)) {
+    if (!validateEmail(email)) {
       newErrors.email = 'Enter a valid email address';
     }
 
@@ -748,14 +766,14 @@ export default function RegisterMerchant() {
     // PHONE (India – 10 digits)
     if (!phoneNumber) {
       newErrors.phoneNumber = 'Phone number is required';
-    } else if (!/^[6-9]\d{9}$/.test(phoneNumber)) {
+    } else if (!validatePhoneNumber(phoneNumber)) {
       newErrors.phoneNumber = 'Enter valid 10-digit mobile number';
     }
 
     // PINCODE (India – 6 digits)
     if (!pincode) {
       newErrors.pincode = 'Pincode is required';
-    } else if (!/^[1-9][0-9]{5}$/.test(pincode)) {
+    } else if (!validatePincode(pincode)) {
       newErrors.pincode = 'Enter valid 6-digit pincode';
     }
 
@@ -767,14 +785,23 @@ export default function RegisterMerchant() {
 
 
     // INTRODUCED BY (optional, but if entered must be a 10-digit phone)
-    if (introducedBy && introducedBy.trim().length > 0) {
-      if (!/^\d{10}$/.test(introducedBy.trim())) {
-        newErrors.introducedBy = 'Introduced By must be a valid 10-digit mobile number';
-      }
+    if (!validateReferredBy(introducedBy)) {
+      newErrors.introducedBy = 'Introduced By must be a valid 10-digit mobile number';
     }
 
     // TERMS
     if (!agreedToTerms) newErrors.terms = 'Accept terms';
+    if (!agreedToPrivacyConsent) newErrors.privacyConsent = 'Privacy consent is required';
+
+    if (!validateDiscountAmount(discountAmount)) {
+      newErrors.discountAmount = 'Discount must be ₹100 to ₹99,999';
+    }
+    if (!bankAccountName.trim()) newErrors.bankAccountName = 'Required';
+    if (!bankAccountNumber) newErrors.bankAccountNumber = 'Required';
+    if (!validateBankAccountNumbers(bankAccountNumber, confirmBankAccountNumber)) {
+      newErrors.confirmBankAccountNumber = 'Account numbers must match';
+    }
+    if (!validateIfscCode(bankIfsc)) newErrors.bankIfsc = 'Enter a valid 11-character IFSC';
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -790,6 +817,14 @@ export default function RegisterMerchant() {
       setPaymentError('Please accept the Terms & Conditions before selecting a pack and paying.');
       return;
     }
+    if (!agreedToPrivacyConsent) {
+      setPaymentError('Please provide privacy consent before continuing.');
+      return;
+    }
+    if (selectedPlanId === 'FREE') {
+      await handleRegister();
+      return;
+    }
     if (Object.keys(timingErrors).length > 0) {
       setPaymentError(Object.values(timingErrors).join('\n'));
       return;
@@ -801,8 +836,8 @@ export default function RegisterMerchant() {
     if (!contactName.trim()) missing.push('Contact Name');
     if (selectedCategoryId === null) missing.push('Business Category');
     if (!description.trim()) missing.push('Description');
-    if (!yearsInBusiness.trim()) missing.push('Years in Business');
-    if (!branches.trim()) missing.push('Branches');
+    if (!/^\d+$/.test(yearsInBusiness.trim()) || Number(yearsInBusiness) < 0) missing.push('Valid non-negative Years in Business');
+    if (!/^\d+$/.test(branches.trim()) || Number(branches) < 1) missing.push('Branches (minimum 1)');
     if (!/^[6-9]\d{9}$/.test(phoneNumber)) missing.push('Valid 10-digit Phone Number');
     if (!/^[1-9][0-9]{5}$/.test(pincode)) missing.push('Valid 6-digit Pincode');
     if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)) {
@@ -952,7 +987,7 @@ export default function RegisterMerchant() {
       return;
     }
     const registrationPayment = verifiedPayment ?? (paymentCompleted ? paymentDetails : null);
-    if (!registrationPayment?.razorpayPaymentId) {
+    if (selectedPlanId !== 'FREE' && !registrationPayment?.razorpayPaymentId) {
       Alert.alert('Payment Required', `Please pay the ${selectedPlan.name} pack fee before completing registration.`);
       return;
     }
@@ -976,6 +1011,8 @@ export default function RegisterMerchant() {
       description,
       fromYears: yearsInBusiness,
       branchesOfBusiness: branches,
+      yearsInBusiness: Number(yearsInBusiness),
+      branches: Number(branches),
       email,
       phoneNumber,
       pincode: Number(pincode),
@@ -985,7 +1022,9 @@ export default function RegisterMerchant() {
       longitude: location?.longitude ?? null,
       address,
       introducedBy,
+      referredBy: introducedBy || null,
       images,
+      shopImages: images,
       agreedToTerms,
       categoryList: selectedCategoryId ? [selectedCategoryId] : [],
       productIds: selectedProductIds.map(id => id.toString()),
@@ -995,19 +1034,48 @@ export default function RegisterMerchant() {
       breakStartAt,
       breakEndAt,
       weekOff,
-      offer,
+      weekOffText: weekOff,
+      weekOffList: weekOff
+        ? weekOff.split(',').map((day) => day.trim()).filter((day) => day && day !== 'None')
+        : [],
+      openTime: openAt,
+      closeTime: closeAt,
+      breakStart: breakStartAt,
+      breakEnd: breakEndAt,
+      discountAmount: Number(discountAmount),
+      bankAccountName,
+      bankAccountNumber,
+      bankIfsc,
+      bankDetails: {
+        accountHolderName: bankAccountName,
+        accountNumber: bankAccountNumber,
+        ifscCode: bankIfsc,
+      },
+      termsAccepted: agreedToTerms,
+      termsAcceptedAt: new Date().toISOString(),
+      termsVersion: TERMS_VERSION,
+      privacyConsent: agreedToPrivacyConsent,
       isPickupEnabled,
       isSlotBookingEnabled,
+      pickAtShopAvailable: isPickupEnabled,
+      slotBookingAvailable: isSlotBookingEnabled,
       subscriptionPlan: selectedPlanId,
       joiningFee: JOINING_FEE_AMOUNT,
-      joiningFeePaid: true,
-      razorpayPaymentId: registrationPayment.razorpayPaymentId,
-      razorpayOrderId: registrationPayment.razorpayOrderId,
-      razorpaySignature: registrationPayment.razorpaySignature,
+      joiningFeePaid: selectedPlanId !== 'FREE',
+      razorpayPaymentId: registrationPayment?.razorpayPaymentId ?? null,
+      razorpayOrderId: registrationPayment?.razorpayOrderId ?? null,
+      razorpaySignature: registrationPayment?.razorpaySignature ?? null,
     };
 
     try {
       const response = await registerMerchant(payload);
+
+      if (
+        response?.registrationStatus &&
+        String(response.registrationStatus).toUpperCase() !== 'SUCCESS'
+      ) {
+        throw new Error(response?.message || 'Backend registration was not completed.');
+      }
 
       const merchantId =
         response?.merchantId ??
@@ -1051,26 +1119,32 @@ export default function RegisterMerchant() {
         }
       }
 
-      const popupMessage = `Your merchant account has been created successfully!\nMerchant ID: ${merchantId ?? 'N/A'
-        }`;
+      const kycStatus =
+        response?.kycStatus ??
+        response?.data?.kycStatus ??
+        null;
+      const popupMessage =
+        `Registration Successful\n` +
+        `Account type: Merchant\n` +
+        `Membership plan: ${selectedPlanId}\n` +
+        (kycStatus ? `KYC status: ${kycStatus}\n` : '') +
+        `Merchant ID: ${merchantId ?? 'N/A'}`;
       const referralMessage = registrationReferralMessage(response);
       setSuccessMessage(referralMessage ? `${popupMessage}\n\n${referralMessage}` : popupMessage);
       useINCoinsStore.getState().clear();
       void useINCoinsStore.getState().refresh();
       setSuccessMerchantId(merchantId ?? null);
       setShowSuccessPopup(true);
-      if (successTimerRef.current) {
-        clearTimeout(successTimerRef.current);
-      }
-      successTimerRef.current = setTimeout(() => {
-        handleSuccessClose(merchantId);
-      }, 5000);
     } catch (error: any) {
 
 
       // Show error message with details
       const errorMessage = error.message || 'Registration failed. Please try again.';
-      setPaymentError(`Payment received, but registration could not finish. ${errorMessage} Retry registration below without paying again.`);
+      setPaymentError(
+        selectedPlanId === 'FREE'
+          ? `Registration could not finish. ${errorMessage}`
+          : `Payment received, but registration could not finish. ${errorMessage} Retry registration below without paying again.`,
+      );
       Alert.alert(
         'Registration Failed',
         errorMessage,
@@ -1144,32 +1218,119 @@ export default function RegisterMerchant() {
 
         <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
 
+          {/* CONTACT DETAILS */}
+          <View style={styles.sectionHeader}>
+            <Ionicons name="person-outline" size={18} color="#FF8A00" />
+            <Text style={styles.sectionTitle}>Contact Details</Text>
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>Contact Name *</Text>
+            <TextInput
+              style={[styles.input, errors.contactName && styles.inputError]}
+              value={contactName}
+              onChangeText={setContactName}
+            />
+            {errors.contactName && <Text style={styles.errorText}>{errors.contactName}</Text>}
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>Years in Business *</Text>
+            <TextInput
+              style={[styles.input, errors.yearsInBusiness && styles.inputError]}
+              value={yearsInBusiness}
+              onChangeText={(text) => setYearsInBusiness(text.replace(/[^0-9]/g, '').slice(0, 3))}
+              keyboardType="number-pad"
+            />
+            {errors.yearsInBusiness && <Text style={styles.errorText}>{errors.yearsInBusiness}</Text>}
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>Branches *</Text>
+            <TextInput
+              style={[styles.input, errors.branches && styles.inputError]}
+              value={branches}
+              onChangeText={(text) => setBranches(text.replace(/[^0-9]/g, '').slice(0, 4))}
+              keyboardType="number-pad"
+            />
+            {errors.branches && <Text style={styles.errorText}>{errors.branches}</Text>}
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>Email</Text>
+            <TextInput
+              style={[styles.input, errors.email && styles.inputError]}
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+            />
+            {errors.email && <Text style={styles.errorText}>{errors.email}</Text>}
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>Phone Number *</Text>
+            <TextInput
+              style={[styles.input, styles.disabledInput]}
+              value={phoneNumber}
+              editable={false}
+            />
+            <Text style={styles.helperText}>Verified login number — read-only</Text>
+            {errors.phoneNumber && <Text style={styles.errorText}>{errors.phoneNumber}</Text>}
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>Address</Text>
+            <TextInput
+              style={styles.textArea}
+              value={address}
+              onChangeText={setAddress}
+              multiline
+            />
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>Referred By</Text>
+            <TextInput
+              style={[styles.input, errors.introducedBy && styles.inputError]}
+              value={introducedBy}
+              onChangeText={(text) => setIntroducedBy(text.replace(/[^0-9]/g, '').slice(0, 10))}
+              placeholder="Optional 10-digit phone number"
+              keyboardType="number-pad"
+              maxLength={10}
+              testID="register-merchant-introduced-by-input"
+            />
+            {errors.introducedBy && <Text style={styles.errorText}>{errors.introducedBy}</Text>}
+          </View>
+
+          {/* SHOP DETAILS */}
+          <View style={styles.sectionHeader}>
+            <Ionicons name="storefront-outline" size={18} color="#FF8A00" />
+            <Text style={styles.sectionTitle}>Shop Details</Text>
+          </View>
+
           {/* SHOP NAME */}
           <View style={styles.formGroup}>
             <Text style={styles.label}>Business Name *</Text>
             <TextInput
-              style={styles.input}
+              style={[styles.input, errors.businessName && styles.inputError]}
               value={businessName}
               onChangeText={setBusinessName}
             />
+            {errors.businessName && <Text style={styles.errorText}>{errors.businessName}</Text>}
           </View>
 
-
-          {/* CONTACT NAME */}
-          <View style={styles.formGroup}>
-            <Text style={styles.label}>Contact Name *</Text>
-            <TextInput style={styles.input} value={contactName} onChangeText={setContactName} />
-          </View>
 
           {/* BUSINESS CATEGORY */}
           <View style={styles.formGroup}>
             <Text style={styles.label}>Business Category *</Text>
             <TextInput
-              style={styles.input}
+              style={[styles.input, errors.businessCategory && styles.inputError]}
               value={businessCategory}
               onChangeText={setBusinessCategory}
               placeholder="Search categories..."
             />
+            {errors.businessCategory && <Text style={styles.errorText}>{errors.businessCategory}</Text>}
           </View>
 
           <View style={styles.categoryGrid}>
@@ -1279,67 +1440,7 @@ export default function RegisterMerchant() {
               testID="description-input"
             />
             <Text style={styles.helperText}>Max 250 characters.</Text>
-          </View>
-
-          {/* YEARS IN BUSINESS */}
-          <View style={styles.formGroup}>
-            <Text style={styles.label}>Years in Business *</Text>
-            <TextInput
-              style={styles.input}
-              value={yearsInBusiness}
-              onChangeText={setYearsInBusiness}
-              keyboardType="numeric"
-            />
-          </View>
-
-          {/* BRANCHES */}
-          <View style={styles.formGroup}>
-            <Text style={styles.label}>Branches *</Text>
-            <TextInput
-              style={styles.input}
-              value={branches}
-              onChangeText={setBranches}
-              keyboardType="numeric"
-            />
-          </View>
-
-          {/* EMAIL */}
-          <View style={styles.formGroup}>
-            <Text style={styles.label}>Email</Text>
-            <TextInput
-              style={styles.input}
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
-            />
-          </View>
-
-
-          {/* PHONE NUMBER */}
-          <View style={styles.formGroup}>
-            <Text style={styles.label}>Phone Number *</Text>
-
-            <TextInput
-              style={[styles.input, styles.disabledInput]}
-              value={phoneNumber}
-              onChangeText={t =>
-                setPhoneNumber(t.replace(/[^0-9]/g, '').slice(0, 10))
-              }
-              keyboardType="number-pad"
-              maxLength={10}
-              placeholder="Enter 10-digit mobile number"
-              editable={false}
-            />
-
-            {/* HELPER TEXT */}
-            <Text style={styles.helperText}>
-              This is your logged-in phone number
-            </Text>
-
-            {/* ERROR TEXT */}
-            {errors.phoneNumber && (
-              <Text style={styles.errorText}>{errors.phoneNumber}</Text>
-            )}
+            {errors.description && <Text style={styles.errorText}>{errors.description}</Text>}
           </View>
 
 
@@ -1367,6 +1468,12 @@ export default function RegisterMerchant() {
             {errors.pincode && (
               <Text style={styles.errorText}>{errors.pincode}</Text>
             )}
+          </View>
+
+          {/* SHOP LOCATION */}
+          <View style={styles.sectionHeader}>
+            <Ionicons name="location-outline" size={18} color="#FF8A00" />
+            <Text style={styles.sectionTitle}>Shop Location</Text>
           </View>
 
           {/* LOCATION */}
@@ -1397,23 +1504,12 @@ export default function RegisterMerchant() {
               >
                 <Ionicons name="location" size={20} color="#FF8A00" />
                 <Text style={styles.locationButtonText}>
-                  Detecting current location...
+                  Select Shop Location
                 </Text>
               </TouchableOpacity>
             )}
           </View>
 
-
-          {/* ADDRESS */}
-          <View style={styles.formGroup}>
-            <Text style={styles.label}>Address</Text>
-            <TextInput
-              style={styles.textArea}
-              value={address}
-              onChangeText={setAddress}
-              multiline
-            />
-          </View>
 
           {/* SHOP IMAGES */}
           <View style={styles.formGroup}>
@@ -1463,28 +1559,6 @@ export default function RegisterMerchant() {
             {images.length > 0 && (
               <Text style={styles.imageCountText}>{images.length} image(s) selected</Text>
             )}
-          </View>
-
-          {/* INTRODUCED BY */}
-          <View style={styles.formGroup}>
-            <Text style={styles.label}>Reffrered By
-              <Text style={styles.slug}> (Phone number only)</Text>
-            </Text>
-            <TextInput
-              style={[styles.input, errors.introducedBy && styles.inputError]}
-              value={introducedBy}
-              onChangeText={(text) => {
-                // Allow only digits, max 10
-                const digitsOnly = text.replace(/\D/g, '').slice(0, 10);
-                setIntroducedBy(digitsOnly);
-              }}
-              placeholder="Enter introducer's 10-digit mobile number"
-              placeholderTextColor="#999"
-              keyboardType="number-pad"
-              maxLength={10}
-              testID="register-merchant-introduced-by-input"
-            />
-            {errors.introducedBy && <Text style={styles.errorText}>{errors.introducedBy}</Text>}
           </View>
 
           {/* ================= BUSINESS TIMINGS ================= */}
@@ -1587,23 +1661,35 @@ export default function RegisterMerchant() {
             {weekOff ? <Text style={styles.helperText}>Off: {weekOff}</Text> : null}
           </View>
 
-          {/* ROW 4: Offer */}
+          {/* OFFER MANAGEMENT */}
+          <View style={styles.sectionHeader}>
+            <Ionicons name="pricetag-outline" size={18} color="#FF8A00" />
+            <Text style={styles.sectionTitle}>Offer Management</Text>
+          </View>
+
+          {/* ROW 4: Discount */}
           <View style={styles.formGroup}>
-            <Text style={styles.label}>Offer</Text>
+            <Text style={styles.label}>Discount Amount (₹) *</Text>
             <TextInput
-              style={styles.textArea}
-              value={offer}
-              onChangeText={setOffer}
-              multiline
-              placeholder="e.g. 10 off on weekdays, Buy 1 Get 1 Free..."
+              style={[styles.input, errors.discountAmount && styles.inputError]}
+              value={discountAmount}
+              onChangeText={(text) => {
+                const digits = text.replace(/[^0-9]/g, '').slice(0, 5);
+                setDiscountAmount(digits);
+              }}
+              keyboardType="number-pad"
+              maxLength={5}
+              placeholder="₹100 - ₹99,999"
               placeholderTextColor="#999"
             />
+            {errors.discountAmount && <Text style={styles.errorText}>{errors.discountAmount}</Text>}
+            <Text style={styles.helperText}>Enter a rupee amount, not a percentage or INCoins reward.</Text>
           </View>
 
           <View style={styles.formGroup}>
             {[
               { label: 'Pick @ shop is available', value: isPickupEnabled, setValue: setPickupEnabled, id: 'pickup' },
-              { label: 'Book a slot is available', value: isSlotBookingEnabled, setValue: setSlotBookingEnabled, id: 'slot-booking' },
+              { label: 'Book a Slot is available', value: isSlotBookingEnabled, setValue: setSlotBookingEnabled, id: 'slot-booking' },
             ].map((option) => (
               <TouchableOpacity
                 key={option.id}
@@ -1626,26 +1712,24 @@ export default function RegisterMerchant() {
             {(isPickupEnabled || isSlotBookingEnabled) && <Text style={styles.helperText}>These features require the LAUNCH plan.</Text>}
           </View>
 
-          {/* TERMS */}
-          <View style={styles.row}>
-            <Switch
-              value={agreedToTerms}
-              onValueChange={setAgreedToTerms}
-              disabled={isPaying || isLoading}
-              testID="agree-terms-switch"
-            />
-            <Text style={{ marginLeft: 8, flex: 1, color: '#1A1A1A' }}>
-              I agree{' '}
-              <Text onPress={() => setShowTerms(true)} accessibilityRole="link" style={{ color: '#F58200', textDecorationLine: 'underline', fontWeight: '600' }} testID="merchant-registration-terms-link">Terms &amp; Conditions</Text>
-            </Text>
-          </View>
-          {!agreedToTerms && (
-            <Text style={styles.helperText}>
-              Accept the Terms &amp; Conditions to select a growth pack and continue to payment.
-            </Text>
-          )}
-
-          <LegalDocumentModal visible={showTerms} onClose={() => setShowTerms(false)} title="Terms & Conditions" html={LEGAL_CONTENT.terms} />
+          <BankDetails
+            accountHolderName={bankAccountName}
+            accountNumber={bankAccountNumber}
+            confirmAccountNumber={confirmBankAccountNumber}
+            ifscCode={bankIfsc}
+            documents={kycDocuments}
+            agreedToTerms={agreedToTerms}
+            agreedToPrivacyConsent={agreedToPrivacyConsent}
+            errors={errors}
+            disabled={isPaying || isLoading}
+            onAccountHolderNameChange={setBankAccountName}
+            onAccountNumberChange={setBankAccountNumber}
+            onConfirmAccountNumberChange={setConfirmBankAccountNumber}
+            onIfscCodeChange={setBankIfsc}
+            onDocumentsChange={setKycDocuments}
+            onTermsChange={setAgreedToTerms}
+            onPrivacyConsentChange={setAgreedToPrivacyConsent}
+          />
 
           {/* JOINING FEE PAYMENT — Growth Pack Selector */}
           <View style={styles.sectionHeader}>
@@ -1659,7 +1743,12 @@ export default function RegisterMerchant() {
           <View style={styles.plansRow}>
             {PLANS.map((plan) => {
               const isSelected = selectedPlanId === plan.id;
-              const isPlanDisabled = !agreedToTerms || paymentCompleted || isPaying || (plan.id === 'START' && (isPickupEnabled || isSlotBookingEnabled));
+              const isPlanDisabled =
+                !agreedToTerms ||
+                !agreedToPrivacyConsent ||
+                paymentCompleted ||
+                isPaying ||
+                (plan.id === 'START' && (isPickupEnabled || isSlotBookingEnabled));
               return (
                 <TouchableOpacity
                   key={plan.id}
@@ -1687,10 +1776,10 @@ export default function RegisterMerchant() {
                   <View style={styles.planPriceRow}>
                     <Text style={styles.planCurrency}>₹</Text>
                     <Text style={styles.planPrice}>{plan.basePrice}</Text>
-                    <Text style={styles.planPriceSuffix}>+ GST</Text>
+                    {plan.id !== 'FREE' && <Text style={styles.planPriceSuffix}>+ GST</Text>}
                   </View>
                   <Text style={styles.planPriceFinal}>
-                    You pay ₹{(plan.basePrice * GST_RATE).toFixed(2)}
+                    {plan.id === 'FREE' ? 'No payment required' : `You pay ₹${(plan.basePrice * GST_RATE).toFixed(2)}`}
                   </Text>
 
                   <View style={styles.planDivider} />
@@ -1741,7 +1830,9 @@ export default function RegisterMerchant() {
                   <>
                     <Ionicons name="lock-closed-outline" size={18} color="#FFFFFF" />
                     <Text style={styles.payFeeBtnText}>
-                      Pay {selectedPlan.name} ₹{selectedPlan.basePrice}/- + GST
+                      {selectedPlanId === 'FREE'
+                        ? 'Complete Registration'
+                        : `Pay ${selectedPlan.name} ₹${selectedPlan.basePrice}/- + GST`}
                     </Text>
                   </>
                 )}
@@ -2002,13 +2093,14 @@ export default function RegisterMerchant() {
       <Modal visible={showSuccessPopup} transparent animationType="fade">
         <View style={styles.popupOverlay}>
           <View style={styles.popupCard}>
-            <Text style={styles.popupTitle}>Registration Successful</Text>
+            <Text style={styles.popupTitle}>Welcome to the world of INtown</Text>
+            <Text style={styles.popupMessage}>Registration Successful</Text>
             <Text style={styles.popupMessage}>{successMessage}</Text>
             <TouchableOpacity
               style={styles.popupButton}
               onPress={() => handleSuccessClose(null)}
             >
-              <Text style={styles.popupButtonText}>OK</Text>
+              <Text style={styles.popupButtonText}>Go to Merchant Dashboard</Text>
             </TouchableOpacity>
           </View>
         </View>

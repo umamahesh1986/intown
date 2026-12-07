@@ -99,6 +99,11 @@ export default function Account() {
   const [breakEndAt, setBreakEndAt] = useState('');
   const [weekOff, setWeekOff] = useState('');
   const [offer, setOffer] = useState('');
+  const [discountAmount, setDiscountAmount] = useState('');
+  const [bankAccountName, setBankAccountName] = useState('');
+  const [bankAccountNumber, setBankAccountNumber] = useState('');
+  const [confirmBankAccountNumber, setConfirmBankAccountNumber] = useState('');
+  const [bankIfsc, setBankIfsc] = useState('');
   const [specialOffersText, setSpecialOffersText] = useState(''); // one offer per line → specialOffers[]
   const [specialOfferEndDate, setSpecialOfferEndDate] = useState(''); // 'YYYY-MM-DD'
   const [savedOfferEndIso, setSavedOfferEndIso] = useState('');
@@ -355,6 +360,9 @@ export default function Account() {
         setBreakEndAt(m.breakEndAt || '');
         setWeekOff(m.weekOff || '');
         setOffer(m.offer || '');
+        setDiscountAmount(m.discountAmount == null ? '' : String(m.discountAmount));
+        setBankAccountName(m.bankAccountName || '');
+        setBankIfsc(m.bankIfsc || '');
         setSpecialOffersText(Array.isArray(m.specialOffers) ? m.specialOffers.filter(Boolean).join('\n') : typeof m.specialOffers === 'string' ? m.specialOffers : '');
         setSpecialOfferImageUrl(getSpecialOfferImageUrl(m));
         if (Array.isArray(m.s3ImageUrl)) {
@@ -405,10 +413,38 @@ export default function Account() {
 
   const onSave = async (endOverride?: unknown) => {
     if (isProfileLoading || profileError) return;
+    const isStoppingOffer = typeof endOverride === 'string';
+    const discount = Number(discountAmount);
+    if (discountAmount && (!Number.isInteger(discount) || discount < 100 || discount > 99999)) {
+      Alert.alert('Invalid discount', 'Discount amount must be a whole number between ₹100 and ₹99,999.');
+      return;
+    }
+    if (bankAccountNumber || confirmBankAccountNumber) {
+      if (!bankAccountNumber || bankAccountNumber !== confirmBankAccountNumber) {
+        Alert.alert('Bank details mismatch', 'Bank account number and confirmation must match.');
+        return;
+      }
+      if (!/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(bankIfsc)) {
+        Alert.alert('Invalid IFSC', 'Enter a valid 11-character bank IFSC code.');
+        return;
+      }
+    }
     const offerEndIso = typeof endOverride === 'string' ? endOverride : effectiveOfferEnd;
     if (isMerchant && specialOfferList.length && !offerEndIso) {
       Alert.alert('Choose an end date', 'Set when this seasonal special offer should stop appearing to customers.');
       return;
+    }
+    if (offerEndIso && !isStoppingOffer) {
+      const end = new Date(offerEndIso);
+      const now = new Date();
+      const max = new Date(now);
+      max.setDate(now.getDate() + 10);
+      max.setHours(23, 59, 59, 999);
+      now.setHours(0, 0, 0, 0);
+      if (end < now || end > max) {
+        Alert.alert('Invalid offer validity', 'Special offers can be active for no more than 10 days.');
+        return;
+      }
     }
     setIsSaving(true);
     try {
@@ -469,6 +505,10 @@ export default function Account() {
           breakEndAt,
           weekOff,
           offer,
+          discountAmount: discountAmount ? Number(discountAmount) : null,
+          bankAccountName: bankAccountName || null,
+          bankAccountNumber: bankAccountNumber || null,
+          bankIfsc: bankIfsc || null,
           specialOffers: specialOffersText.split('\n').map(s => s.trim()).filter(Boolean),
           productNames: customProductsList.filter(p => p.trim()),
         };
@@ -484,7 +524,6 @@ export default function Account() {
         // PATCH merchant update API — surface failures in the Alert rather
         // than swallowing them silently.
         try {
-          console.log('[Account] PATCH /merchant payload', payload);
           const patchRes = await axios.patch(
             `${INTOWN_API_BASE}/merchant/${resolvedMerchantId}`,
             payload,
@@ -520,7 +559,22 @@ export default function Account() {
         if (searchResp) {
           try {
             const data = JSON.parse(searchResp);
-            data.merchant = { ...baseMerchant, ...payload };
+            const safePayload = { ...payload };
+            delete safePayload.bankAccountName;
+            delete safePayload.bankAccountNumber;
+            delete safePayload.confirmBankAccountNumber;
+            delete safePayload.bankIfsc;
+            const safeBaseMerchant = { ...baseMerchant };
+            delete safeBaseMerchant.bankAccountName;
+            delete safeBaseMerchant.bankAccountNumber;
+            delete safeBaseMerchant.confirmBankAccountNumber;
+            delete safeBaseMerchant.bankIfsc;
+            delete safeBaseMerchant.aadhaarFront;
+            delete safeBaseMerchant.aadhaarBack;
+            delete safeBaseMerchant.panCard;
+            delete safeBaseMerchant.cancelledCheque;
+            delete safeBaseMerchant.bankPassbook;
+            data.merchant = { ...safeBaseMerchant, ...safePayload };
             await AsyncStorage.setItem('user_search_response', JSON.stringify(data));
           } catch {}
         }
@@ -921,7 +975,7 @@ export default function Account() {
         </TouchableOpacity>
         <Text style={styles.title}>My Account</Text>
         <TouchableOpacity onPress={() => setEditing(!editing)} disabled={isProfileLoading || !!profileError}>
-          <Text style={styles.editBtn}>{editing ? 'Cancel' : 'Edit'}</Text>
+          <Text style={styles.editBtn}>{editing ? 'Cancel' : 'Update'}</Text>
         </TouchableOpacity>
       </View>
 
@@ -1318,7 +1372,23 @@ export default function Account() {
               onLayout={(e) => { offerCardY.current = e.nativeEvent.layout.y; scrollToOfferIfRequested(); }}
             >
               <Text style={styles.sectionTitle}>Offer</Text>
-              {renderField('Current Offer', offer, setOffer, { multiline: true })}
+              {editing ? (
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.label}>Discount Amount (₹)</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={discountAmount}
+                    onChangeText={(text) => setDiscountAmount(text.replace(/[^0-9]/g, '').slice(0, 5))}
+                    keyboardType="number-pad"
+                    placeholder="Minimum ₹100, maximum ₹99,999"
+                    placeholderTextColor="#999"
+                  />
+                  <View style={{ height: 10 }} />
+                  <Text style={styles.fieldHint}>Enter an amount, not a percentage or INCoins reward.</Text>
+                </View>
+              ) : (
+                <Text style={styles.value}>{discountAmount ? `₹${Number(discountAmount).toLocaleString('en-IN')}` : 'Not set'}</Text>
+              )}
               <View testID="special-offer-field">
                 {/* Special offer banner image (shown to customers on dashboards & shop page) */}
                 <View style={styles.fieldGroup}>
@@ -1469,6 +1539,45 @@ export default function Account() {
                 )}
               </View>
             </View>
+
+            {/* BANK DETAILS */}
+            {isMerchant && (
+              <View style={styles.card}>
+                <Text style={styles.sectionTitle}>Bank Details</Text>
+                {editing ? (
+                  <>
+                    <View style={styles.fieldGroup}>
+                      <Text style={styles.label}>Name as per Bank Account</Text>
+                      <TextInput style={styles.input} value={bankAccountName} onChangeText={setBankAccountName} autoCapitalize="words" />
+                    </View>
+                    <View style={styles.fieldGroup}>
+                      <Text style={styles.label}>Bank Account Number</Text>
+                      <TextInput style={styles.input} value={bankAccountNumber} onChangeText={(text) => setBankAccountNumber(text.replace(/[^0-9]/g, ''))} keyboardType="number-pad" secureTextEntry />
+                    </View>
+                    <View style={styles.fieldGroup}>
+                      <Text style={styles.label}>Confirm Bank Account Number</Text>
+                      <TextInput style={styles.input} value={confirmBankAccountNumber} onChangeText={(text) => setConfirmBankAccountNumber(text.replace(/[^0-9]/g, ''))} keyboardType="number-pad" secureTextEntry />
+                    </View>
+                    <View style={styles.fieldGroup}>
+                      <Text style={styles.label}>Bank IFSC Code</Text>
+                      <TextInput
+                        style={styles.input}
+                        value={bankIfsc}
+                        onChangeText={(text) => setBankIfsc(text.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 11))}
+                        autoCapitalize="characters"
+                        maxLength={11}
+                      />
+                    </View>
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.value}>{bankAccountName || 'Account name not set'}</Text>
+                    <Text style={styles.value}>{bankIfsc ? `IFSC: ${bankIfsc}` : 'IFSC not set'}</Text>
+                    <Text style={styles.fieldHint}>Complete account numbers are kept private and are not displayed here.</Text>
+                  </>
+                )}
+              </View>
+            )}
 
             {/* Off-screen card captured for "Share Image" */}
             {specialOfferList.length > 0 && (
