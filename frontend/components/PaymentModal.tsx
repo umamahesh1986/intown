@@ -8,20 +8,26 @@ import {
   TextInput,
   Alert,
   ScrollView,
-  Linking,
+  ActivityIndicator,
   Platform,
   KeyboardAvoidingView,
-  AppState,
   Keyboard,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useState, useRef, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useAuthStore } from '../store/authStore';
 import {
   INTOWN_API_BASE,
 } from '../utils/api';
+import { CHECKOUT_LOGO } from '../utils/branding';
+import { loadRazorpayWebScript, openRazorpayWeb } from '../utils/razorpayWeb';
+import { getCustomerCashWallet } from '../utils/commissionApi';
+
+const RAZORPAY_KEY_ID = 'rzp_live_RrNfvARmKIkZ7C';
+const SHOP_SUBSCRIPTION_PLAN = 'MONTHLY';
 
 interface PaymentModalProps {
   visible: boolean;
@@ -33,9 +39,10 @@ interface PaymentModalProps {
   ) => void;
   merchantId?: string | number;
   customerId?: string | number;
-  merchantUpiId?: string;
+  customerPhone?: string;
   merchantName?: string;
   redirectTo?: string;
+  upiOnly?: boolean;
 }
 
 export default function PaymentModal({
@@ -44,21 +51,25 @@ export default function PaymentModal({
   onSuccess,
   merchantId,
   customerId,
-  merchantUpiId,
+  customerPhone,
   merchantName,
   redirectTo,
+  upiOnly = false,
 }: PaymentModalProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const token = useAuthStore(state => state.token);
 
   const [amount, setAmount] = useState('');
   const [instantSavingsInput, setInstantSavingsInput] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
   const [showPaymentChooser, setShowPaymentChooser] = useState(false);
-
-  const waitingForUpiReturn = useRef(false);
-  const redirectPath = useRef('');
+  const [isWalletSelected, setIsWalletSelected] = useState(false);
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const [isWalletLoading, setIsWalletLoading] = useState(false);
+  const [walletError, setWalletError] = useState('');
+  const [displayedBillTotal, setDisplayedBillTotal] = useState(0);
 
   const parseAmount = (value: string): number => {
     const normalized = value.replace(/,/g, '').trim();
@@ -66,41 +77,66 @@ export default function PaymentModal({
   };
 
   const amountValue = parseAmount(amount);
-  const intownPrice = parseAmount(instantSavingsInput);
-  const intownSavings = amountValue - intownPrice;
-  const finalPaidAmount = intownPrice;
+  const intownPrice = upiOnly ? amountValue : parseAmount(instantSavingsInput);
+  const intownSavings = Math.max(0, amountValue - intownPrice);
+  const finalPaidAmount = upiOnly ? amountValue : intownPrice;
 
   useEffect(() => {
-    const subscription = AppState.addEventListener(
-      'change',
-      (nextAppState) => {
-        if (
-          nextAppState === 'active' &&
-          waitingForUpiReturn.current
-        ) {
-          waitingForUpiReturn.current = false;
+    if (!visible || !upiOnly) return;
 
-          const path =
-            redirectPath.current || '/member-dashboard';
+    setIsWalletSelected(false);
+    setWalletBalance(null);
+    setWalletError('');
+    if (!token || !customerId) {
+      setWalletError('Sign in to load your Cash Wallet balance.');
+      return;
+    }
 
-          router.replace(path as any);
+    let cancelled = false;
+    setIsWalletLoading(true);
+    void getCustomerCashWallet(customerId, token)
+      .then(wallet => {
+        const availableBalance = Number(wallet.availableBalance);
+        if (!Number.isFinite(availableBalance) || availableBalance < 0) {
+          throw new Error('The Cash Wallet balance returned by the server is invalid.');
         }
-      }
-    );
+        if (!cancelled) setWalletBalance(availableBalance);
+      })
+      .catch(error => {
+        if (!cancelled) {
+          setWalletBalance(null);
+          const message = String(error?.message || '');
+          setWalletError(
+            /\bnot found\b|\b404\b/i.test(message)
+              ? 'Cash Wallet balance is unavailable.'
+              : message || 'Could not load your Cash Wallet balance.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsWalletLoading(false);
+      });
 
     return () => {
-      subscription.remove();
+      cancelled = true;
     };
-  }, [router]);
+  }, [customerId, token, upiOnly, visible]);
 
-  const handlePayNow = async () => {
+  useEffect(() => {
+    const enteredAmount = Number.parseFloat(amount.replace(/,/g, '').trim() || '0');
+    const safeEnteredAmount = Number.isFinite(enteredAmount) ? enteredAmount : 0;
+    const selectedWalletAmount = isWalletSelected ? walletBalance || 0 : 0;
+    setDisplayedBillTotal(Number((safeEnteredAmount + selectedWalletAmount).toFixed(2)));
+  }, [amount, isWalletSelected, walletBalance]);
+
+  const validatePaymentInputs = (requirePositivePayable = false) => {
     if (
-      !amount ||
+      (!upiOnly && !amount) ||
       !Number.isFinite(amountValue) ||
       amountValue <= 0
     ) {
       Alert.alert('Invalid Amount', 'Please enter a valid amount');
-      return;
+      return false;
     }
 
     if (
@@ -112,22 +148,24 @@ export default function PaymentModal({
         'Invalid INtown Price',
         'INtown Price must be between 0 and Total Price'
       );
-      return;
+      return false;
     }
 
     if (
       !Number.isFinite(finalPaidAmount) ||
-      finalPaidAmount < 0
+      finalPaidAmount < 0 ||
+      (requirePositivePayable && finalPaidAmount < 1)
     ) {
       Alert.alert(
         'Invalid Total',
-        'Total payable must be 0 or more'
+        requirePositivePayable
+          ? 'Total payable must be at least ₹1'
+          : 'Total payable must be 0 or more'
       );
-      return;
+      return false;
     }
 
     const merchantIdValue = Number(merchantId);
-
     if (
       !merchantId ||
       !Number.isFinite(merchantIdValue) ||
@@ -137,11 +175,10 @@ export default function PaymentModal({
         'Missing Merchant',
         'Merchant details not available. Please go back and try again.'
       );
-      return;
+      return false;
     }
 
     const customerIdValue = Number(customerId);
-
     if (
       !customerId ||
       !Number.isFinite(customerIdValue) ||
@@ -151,8 +188,17 @@ export default function PaymentModal({
         'Missing Customer',
         'Please register as a customer first to make payments.'
       );
-      return;
+      return false;
     }
+
+    return true;
+  };
+
+  const handlePayNow = async () => {
+    if (!validatePaymentInputs()) return;
+
+    const merchantIdValue = Number(merchantId);
+    const customerIdValue = Number(customerId);
 
     setIsSubmitting(true);
 
@@ -284,7 +330,7 @@ export default function PaymentModal({
             lastData?.message ||
             lastData?.error ||
             (lastStatus === 404
-              ? 'Customer or merchant not found. Please verify your IDs.'
+              ? 'Unable to complete the payment. Please try again.'
               : lastStatus === 400
                 ? 'Invalid payment details. Please check and try again.'
                 : 'Server error. Please try again later.');
@@ -318,80 +364,6 @@ export default function PaymentModal({
     setShowPaymentChooser(true);
   };
 
-  const handleUpiPayment = async () => {
-    const savedAmount = amountValue;
-    const savedSavings =
-      intownSavings > 0 ? intownSavings : 0;
-
-    void useINCoinsStore.getState().refresh();
-    onSuccess(savedAmount, savedSavings, 'UPI');
-
-    setAmount('');
-    setInstantSavingsInput('');
-    setShowPaymentChooser(false);
-    onClose();
-
-    if (Platform.OS === 'web') {
-      router.replace(
-        (redirectTo || '/member-dashboard') as any
-      );
-      return;
-    }
-
-    const upiId = (merchantUpiId || '').trim();
-
-    let upiUri: string;
-
-    if (upiId) {
-      const name = merchantName || 'INtown';
-
-      const payAmount =
-        finalPaidAmount > 0
-          ? finalPaidAmount.toFixed(2)
-          : '1';
-
-      const params: string[] = [];
-
-      params.push(`pa=${encodeURIComponent(upiId)}`);
-      params.push(`pn=${encodeURIComponent(name)}`);
-      params.push(`am=${payAmount}`);
-      params.push('cu=INR');
-      params.push('tn=INtownPayment');
-
-      upiUri = 'upi://pay?' + params.join('&');
-    } else {
-      upiUri = 'upi://pay';
-    }
-
-    waitingForUpiReturn.current = true;
-    redirectPath.current =
-      redirectTo || '/member-dashboard';
-
-    try {
-      await Linking.openURL(upiUri);
-    } catch {
-      try {
-        await Linking.openURL('upi://pay');
-      } catch {
-        waitingForUpiReturn.current = false;
-
-        Alert.alert(
-          'No UPI App Found',
-          'No UPI payment app found on your device.',
-          [
-            {
-              text: 'OK',
-              onPress: () =>
-                router.replace(
-                  (redirectTo || '/member-dashboard') as any
-                ),
-            },
-          ]
-        );
-      }
-    }
-  };
-
   const handleCashPayment = () => {
     const savedAmount = amountValue;
     const savedSavings =
@@ -410,6 +382,183 @@ export default function PaymentModal({
     );
   };
 
+  const handleRazorpayPayment = async () => {
+    if (!amount.trim() || !Number.isFinite(amountValue) || amountValue <= 0) {
+      Alert.alert('Enter Amount', 'Please enter an amount to pay.');
+      return;
+    }
+
+    const normalizedAmount = amount.replace(/,/g, '').trim();
+    if (!/^\d+(\.\d{0,2})?$/.test(normalizedAmount)) {
+      Alert.alert('Invalid Amount', 'Enter an amount with no more than two decimal places.');
+      return;
+    }
+    if (!validatePaymentInputs(true)) return;
+
+    const customerIdValue = Number(customerId);
+    const merchantIdValue = Number(merchantId);
+    const description = `INtown payment at ${merchantName || 'Shop'}`;
+    let checkoutOpened = false;
+    let paymentVerified = false;
+    setIsSubmitting(true);
+
+    try {
+      const createOrderRes = await fetch(`${INTOWN_API_BASE}/payment/create-order`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          customerId: customerIdValue,
+          amount: finalPaidAmount,
+          subscriptionPlan: SHOP_SUBSCRIPTION_PLAN,
+          description,
+          notes: {
+            type: 'CUSTOMER_SHOP_PAYMENT',
+            paymentMethod: 'upi',
+            customerId: String(customerIdValue),
+            merchantId: String(merchantIdValue),
+            totalPrice: String(amountValue),
+            inTownPrice: String(intownPrice),
+            inTownSavings: String(Math.max(0, intownSavings)),
+            payablePrice: String(finalPaidAmount),
+          },
+        }),
+      });
+
+      const orderData = await createOrderRes.json().catch(() => ({}));
+      if (!createOrderRes.ok) {
+        throw new Error(
+          orderData.message ||
+          orderData.error ||
+          `Order creation failed (${createOrderRes.status})`
+        );
+      }
+
+      const orderAmount = Number(orderData.amount ?? finalPaidAmount);
+      if (!orderData.razorpayOrderId || !Number.isFinite(orderAmount) || orderAmount <= 0) {
+        throw new Error('Razorpay order response is missing valid payment details.');
+      }
+
+      const razorpayOptions = {
+        description,
+        image: CHECKOUT_LOGO,
+        currency: orderData.currency || 'INR',
+        key: orderData.keyId || RAZORPAY_KEY_ID,
+        amount: String(Math.round(orderAmount * 100)),
+        name: 'INtown',
+        order_id: orderData.razorpayOrderId,
+        prefill: { contact: customerPhone || '', name: '' },
+        method: { upi: true },
+        ...(Platform.OS === 'web'
+          ? {
+              config: {
+                display: {
+                  blocks: {
+                    upi_only: {
+                      name: 'Pay via UPI',
+                      instruments: [{ method: 'upi' }],
+                    },
+                  },
+                  sequence: ['block.upi_only'],
+                  preferences: { show_default_blocks: false },
+                },
+              },
+            }
+          : {}),
+        theme: { color: '#FF8A00' },
+      };
+
+      let paymentResponse: any;
+      if (upiOnly) onClose();
+      if (Platform.OS === 'web') {
+        const loaded = await loadRazorpayWebScript();
+        if (!loaded) throw new Error('Unable to load Razorpay. Please check your internet connection.');
+        checkoutOpened = true;
+        paymentResponse = await openRazorpayWeb(razorpayOptions);
+      } else {
+        let RazorpayCheckout: any;
+        try {
+          RazorpayCheckout = require('react-native-razorpay').default;
+        } catch {
+          throw new Error('Payment module not available. Please update the app.');
+        }
+        checkoutOpened = true;
+        paymentResponse = await RazorpayCheckout.open(razorpayOptions);
+      }
+
+      const verifyRes = await fetch(`${INTOWN_API_BASE}/payment/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          razorpayPaymentId: paymentResponse.razorpay_payment_id,
+          razorpayOrderId: paymentResponse.razorpay_order_id,
+          razorpaySignature: paymentResponse.razorpay_signature,
+          amount: orderAmount,
+          subscriptionPlan: SHOP_SUBSCRIPTION_PLAN,
+          customerId: customerIdValue,
+        }),
+      });
+      const verifyData = await verifyRes.json().catch(() => ({}));
+      if (!verifyRes.ok || verifyData?.status === 'FAILED') {
+        throw new Error(verifyData?.message || 'Payment verification failed.');
+      }
+      paymentVerified = true;
+
+      const transactionRes = await fetch(`${INTOWN_API_BASE}/transactions/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          customerId: customerIdValue,
+          merchantId: merchantIdValue,
+          totalPrice: amountValue,
+          inTownPrice: intownPrice,
+          inTownSavings: Math.max(0, intownSavings),
+          payablePrice: finalPaidAmount,
+        }),
+      });
+      const transactionData = await transactionRes.json().catch(() => ({}));
+      if (!transactionRes.ok) {
+        Alert.alert(
+          'Payment Verified',
+          transactionData.message ||
+            'Your payment was verified, but the shop transaction could not be recorded. Please contact support before trying again.'
+        );
+        return;
+      }
+
+      void useINCoinsStore.getState().refresh();
+      onSuccess(amountValue, Math.max(0, intownSavings), paymentResponse.method || 'UPI');
+      setAmount('');
+      setInstantSavingsInput('');
+      Alert.alert(
+        'Payment Successful',
+        'Your payment was verified and submitted to the merchant for approval.',
+        [{ text: 'OK', onPress: () => {
+          onClose();
+          router.replace((redirectTo || '/member-dashboard') as any);
+        } }]
+      );
+    } catch (error: any) {
+      console.error('Razorpay shop payment error:', error);
+      if (error?.code === 'PAYMENT_CANCELLED' || String(error?.description || '').toLowerCase().includes('cancel')) {
+        Alert.alert('Payment Cancelled', 'You cancelled the payment. You can try again anytime.');
+      } else if (paymentVerified) {
+        Alert.alert(
+          'Payment Verified',
+          'Your payment was verified, but the shop transaction could not be confirmed. Please contact support before trying again.'
+        );
+      } else if (checkoutOpened) {
+        Alert.alert(
+          'Payment Status Uncertain',
+          'Razorpay opened, but payment verification did not complete. Check your payment status before trying again.'
+        );
+      } else {
+        Alert.alert('Payment Failed', error?.message || 'Unable to start Razorpay checkout.');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleDismiss = () => {
     Keyboard.dismiss();
     setShowSuccess(false);
@@ -422,14 +571,83 @@ export default function PaymentModal({
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={handleDismiss}
     >
       <KeyboardAvoidingView
         style={styles.modalOverlay}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <View style={[styles.modalContent, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-          {showSuccess ? (
+          {upiOnly ? (
+            <View style={styles.chooserContainer}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Pay with Razorpay</Text>
+                <TouchableOpacity onPress={handleDismiss}>
+                  <Ionicons name="close" size={28} color="#666" />
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity
+                style={styles.walletCheckboxRow}
+                onPress={() => setIsWalletSelected(selected => !selected)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: isWalletSelected }}
+                testID="wallet-checkbox"
+              >
+                <Ionicons
+                  name={isWalletSelected ? 'checkbox' : 'square-outline'}
+                  size={24}
+                  color={isWalletSelected ? '#2E7D32' : '#666'}
+                />
+                <Text style={styles.walletCheckboxLabel}>Use Cash Wallet</Text>
+                {isWalletLoading ? <ActivityIndicator size="small" color="#FF8A00" /> : null}
+              </TouchableOpacity>
+
+              <View style={styles.amountSection}>
+                <Text style={styles.label}>Total amount</Text>
+                <View style={styles.amountInputWrapper}>
+                  <Text style={styles.amountPrefix}>₹</Text>
+                  <TextInput
+                    style={styles.amountInput}
+                    value={amount}
+                    onChangeText={setAmount}
+                    placeholder="Enter amount"
+                    keyboardType="decimal-pad"
+                    placeholderTextColor="#999"
+                    accessibilityLabel="Total amount"
+                    testID="payment-amount-input"
+                  />
+                </View>
+              </View>
+
+              {!!walletError && <Text style={styles.walletCheckboxNote}>{walletError}</Text>}
+              <View style={styles.walletTotalSummary}>
+                <View style={styles.walletTotalRow}>
+                  <Text style={styles.walletTotalLabel}>Wallet balance</Text>
+                  <Text style={styles.walletTotalValue}>
+                    ₹{(walletBalance ?? 0).toFixed(2)}
+                  </Text>
+                </View>
+                <View style={styles.walletTotalRow}>
+                  <Text style={styles.walletTotalLabel}>Total bill</Text>
+                  <Text style={styles.walletTotalValue}>₹{displayedBillTotal.toFixed(2)}</Text>
+                </View>
+              </View>
+
+              <TouchableOpacity
+                style={[styles.payButton, isSubmitting && styles.payButtonDisabled]}
+                onPress={handleRazorpayPayment}
+                disabled={isSubmitting}
+                testID="pay-bill-button"
+              >
+                {isSubmitting ? (
+                  <ActivityIndicator size="small" color="#FFF" />
+                ) : (
+                  <Text style={styles.payButtonText}>Pay Bill</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          ) : showSuccess ? (
             <View style={styles.successContainer}>
               <View style={styles.successIconWrap}>
                 <Ionicons
@@ -482,45 +700,10 @@ export default function PaymentModal({
 
               <TouchableOpacity
                 style={styles.chooserOption}
-                onPress={handleUpiPayment}
-                testID="pay-upi-option"
-              >
-                <View style={styles.chooserIconWrap}>
-                  <Ionicons
-                    name="phone-portrait-outline"
-                    size={28}
-                    color="#5C2D91"
-                  />
-                </View>
-
-                <View style={styles.chooserTextWrap}>
-                  <Text style={styles.chooserOptionTitle}>
-                    UPI
-                  </Text>
-
-                  <Text style={styles.chooserOptionDesc}>
-                    Pay using any UPI app
-                  </Text>
-                </View>
-
-                <Ionicons
-                  name="chevron-forward"
-                  size={22}
-                  color="#999"
-                />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.chooserOption}
                 onPress={handleCashPayment}
                 testID="pay-cash-option"
               >
-                <View
-                  style={[
-                    styles.chooserIconWrap,
-                    { backgroundColor: '#E8F5E9' },
-                  ]}
-                >
+                <View style={styles.chooserIconWrap}>
                   <Ionicons
                     name="cash-outline"
                     size={28}
@@ -544,6 +727,7 @@ export default function PaymentModal({
                   color="#999"
                 />
               </TouchableOpacity>
+
             </View>
           ) : (
             <ScrollView
@@ -849,5 +1033,46 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#777',
     marginTop: 2,
+  },
+  walletCheckboxRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    marginBottom: 4,
+  },
+  walletCheckboxLabel: {
+    flex: 1,
+    marginLeft: 10,
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#1A1A1A',
+  },
+  walletCheckboxNote: {
+    color: '#666',
+    fontSize: 12,
+    marginBottom: 12,
+  },
+  walletTotalSummary: {
+    borderTopWidth: 1,
+    borderTopColor: '#E0E0E0',
+    paddingTop: 12,
+    marginTop: 4,
+    marginBottom: 8,
+  },
+  walletTotalRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  walletTotalLabel: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#1A1A1A',
+  },
+  walletTotalValue: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#1B5E20',
   },
 });

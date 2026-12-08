@@ -1,4 +1,4 @@
-import { View, Text, TouchableOpacity, ScrollView, Image, Modal, Dimensions, ActivityIndicator, Alert, Platform, TextInput, Linking } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Image, Modal, Dimensions, ActivityIndicator, Alert, TextInput, Linking } from 'react-native';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -933,8 +933,10 @@ export default function MemberShopDetails() {
         onSuccess={handlePaymentSuccess}
         merchantId={shop.id}
         customerId={customerId ?? ''}
+        customerPhone={user?.phone ?? ''}
         merchantName={shop.businessName || 'Shop'}
         redirectTo={redirectTo}
+        upiOnly
       />
 
       <LoginRequiredModal
