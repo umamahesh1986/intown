@@ -8,8 +8,10 @@ import { useAuthStore } from '../store/authStore';
 import {
   CashWalletLedgerEntry,
   CustomerCashWallet,
+  CustomerWithdrawal,
   getCustomerCashWallet,
   getCustomerCashWalletLedger,
+  getCustomerCashWalletWithdrawals,
   updateCustomerWalletUpi,
   withdrawCustomerCashback,
 } from '../utils/commissionApi';
@@ -36,6 +38,7 @@ export default function WalletScreen() {
   const [customerId, setCustomerId] = useState<string | null>(null);
   const [wallet, setWallet] = useState<CustomerCashWallet | null>(null);
   const [ledger, setLedger] = useState<CashWalletLedgerEntry[]>([]);
+  const [withdrawals, setWithdrawals] = useState<CustomerWithdrawal[]>([]);
   const [loading, setLoading] = useState(false);
   const [savingUpi, setSavingUpi] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
@@ -57,6 +60,7 @@ export default function WalletScreen() {
       const results = await Promise.allSettled([
         getCustomerCashWallet(id, token),
         getCustomerCashWalletLedger(id, token),
+        getCustomerCashWalletWithdrawals(id, token),
       ]);
       if (results[0].status === 'fulfilled') {
         setWallet(results[0].value);
@@ -69,6 +73,7 @@ export default function WalletScreen() {
       } else {
         setLedgerError(results[1].reason?.message || 'Could not load wallet activity.');
       }
+      if (results[2].status === 'fulfilled') setWithdrawals(results[2].value);
     } catch (error: any) {
       setBalanceError(error?.message || 'Could not load the cash wallet.');
     } finally {
@@ -247,6 +252,22 @@ export default function WalletScreen() {
                 </View>
               );
             })}
+          </View>
+
+          <View style={styles.card} testID="customer-wallet-withdrawals">
+            <Text style={styles.heading}>Withdrawal history</Text>
+            {!withdrawals.length && !loading && <Text style={styles.empty}>No withdrawals yet.</Text>}
+            {withdrawals.map((item, index) => (
+              <View key={item.withdrawalReference} style={[styles.ledgerRow, index < withdrawals.length - 1 && styles.ledgerDivider]}>
+                <View style={styles.ledgerCopy}>
+                  <Text style={styles.ledgerTitle}>UPI withdrawal · {item.status}</Text>
+                  <Text style={styles.ledgerDescription}>{item.withdrawalReference} · {item.upiId}</Text>
+                  <Text style={styles.ledgerDate}>{item.processedAt ? new Date(item.processedAt).toLocaleString() : new Date(item.created).toLocaleString()}</Text>
+                  {!!item.failureReason && <Text style={styles.formError}>{item.failureReason}</Text>}
+                </View>
+                <Text style={styles.ledgerAmount}>{`−₹${item.amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</Text>
+              </View>
+            ))}
           </View>
         </ScrollView>
       )}

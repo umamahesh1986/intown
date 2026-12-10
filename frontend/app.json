@@ -60,6 +60,7 @@
       "./plugins/withStoreUpdate",
       "./plugins/withOptionalPortraitFeature",
       "./plugins/withUpiQueries",
+      "./plugins/withPaytmAppInvoke",
       [
         "expo-speech-recognition",
         {

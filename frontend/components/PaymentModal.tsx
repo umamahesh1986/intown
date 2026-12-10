@@ -1,4 +1,5 @@
 import { useINCoinsStore } from '../store/incoinsStore';
+import CommissionPaymentModal from './CommissionPaymentModal';
 import {
   View,
   Text,
@@ -15,19 +16,18 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useAuthStore } from '../store/authStore';
+import { INTOWN_API_BASE } from '../utils/api';
 import {
-  INTOWN_API_BASE,
-} from '../utils/api';
-import { CHECKOUT_LOGO } from '../utils/branding';
-import { loadRazorpayWebScript, openRazorpayWeb } from '../utils/razorpayWeb';
-import { getCustomerCashWallet } from '../utils/commissionApi';
-
-const RAZORPAY_KEY_ID = 'rzp_live_RrNfvARmKIkZ7C';
-const SHOP_SUBSCRIPTION_PLAN = 'MONTHLY';
+  createPaytmOrderId,
+  getPaytmCallbackUrl,
+  getPaytmMid,
+  initiatePaytmPayment,
+  isPaytmStaging,
+  verifyPaytmPayment,
+} from '../utils/paytmPayment';
 
 interface PaymentModalProps {
   visible: boolean;
@@ -51,25 +51,31 @@ export default function PaymentModal({
   onSuccess,
   merchantId,
   customerId,
-  customerPhone,
   merchantName,
   redirectTo,
   upiOnly = false,
 }: PaymentModalProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const token = useAuthStore(state => state.token);
 
   const [amount, setAmount] = useState('');
   const [instantSavingsInput, setInstantSavingsInput] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
   const [showPaymentChooser, setShowPaymentChooser] = useState(false);
-  const [isWalletSelected, setIsWalletSelected] = useState(false);
-  const [walletBalance, setWalletBalance] = useState<number | null>(null);
-  const [isWalletLoading, setIsWalletLoading] = useState(false);
-  const [walletError, setWalletError] = useState('');
-  const [displayedBillTotal, setDisplayedBillTotal] = useState(0);
+
+  if (upiOnly) {
+    return (
+      <CommissionPaymentModal
+        visible={visible}
+        onClose={onClose}
+        onSuccess={onSuccess}
+        merchantId={merchantId}
+        customerId={customerId}
+        merchantName={merchantName}
+      />
+    );
+  }
 
   const parseAmount = (value: string): number => {
     const normalized = value.replace(/,/g, '').trim();
@@ -80,54 +86,6 @@ export default function PaymentModal({
   const intownPrice = upiOnly ? amountValue : parseAmount(instantSavingsInput);
   const intownSavings = Math.max(0, amountValue - intownPrice);
   const finalPaidAmount = upiOnly ? amountValue : intownPrice;
-
-  useEffect(() => {
-    if (!visible || !upiOnly) return;
-
-    setIsWalletSelected(false);
-    setWalletBalance(null);
-    setWalletError('');
-    if (!token || !customerId) {
-      setWalletError('Sign in to load your Cash Wallet balance.');
-      return;
-    }
-
-    let cancelled = false;
-    setIsWalletLoading(true);
-    void getCustomerCashWallet(customerId, token)
-      .then(wallet => {
-        const availableBalance = Number(wallet.availableBalance);
-        if (!Number.isFinite(availableBalance) || availableBalance < 0) {
-          throw new Error('The Cash Wallet balance returned by the server is invalid.');
-        }
-        if (!cancelled) setWalletBalance(availableBalance);
-      })
-      .catch(error => {
-        if (!cancelled) {
-          setWalletBalance(null);
-          const message = String(error?.message || '');
-          setWalletError(
-            /\bnot found\b|\b404\b/i.test(message)
-              ? 'Cash Wallet balance is unavailable.'
-              : message || 'Could not load your Cash Wallet balance.'
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setIsWalletLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [customerId, token, upiOnly, visible]);
-
-  useEffect(() => {
-    const enteredAmount = Number.parseFloat(amount.replace(/,/g, '').trim() || '0');
-    const safeEnteredAmount = Number.isFinite(enteredAmount) ? enteredAmount : 0;
-    const selectedWalletAmount = isWalletSelected ? walletBalance || 0 : 0;
-    setDisplayedBillTotal(Number((safeEnteredAmount + selectedWalletAmount).toFixed(2)));
-  }, [amount, isWalletSelected, walletBalance]);
 
   const validatePaymentInputs = (requirePositivePayable = false) => {
     if (
@@ -382,177 +340,85 @@ export default function PaymentModal({
     );
   };
 
-  const handleRazorpayPayment = async () => {
-    if (!amount.trim() || !Number.isFinite(amountValue) || amountValue <= 0) {
+  const handlePaytmPayment = async () => {
+    if (!Number.isFinite(finalPaidAmount) || finalPaidAmount <= 0) {
       Alert.alert('Enter Amount', 'Please enter an amount to pay.');
       return;
     }
 
-    const normalizedAmount = amount.replace(/,/g, '').trim();
+    const normalizedAmount = String(finalPaidAmount);
     if (!/^\d+(\.\d{0,2})?$/.test(normalizedAmount)) {
       Alert.alert('Invalid Amount', 'Enter an amount with no more than two decimal places.');
       return;
     }
-    if (!validatePaymentInputs(true)) return;
+    if (!validatePaymentInputs()) return;
 
-    const customerIdValue = Number(customerId);
     const merchantIdValue = Number(merchantId);
-    const description = `INtown payment at ${merchantName || 'Shop'}`;
-    let checkoutOpened = false;
-    let paymentVerified = false;
+    const customerIdValue = Number(customerId);
+    if (!Number.isSafeInteger(merchantIdValue) || merchantIdValue <= 0) {
+      Alert.alert('Missing Merchant', 'Merchant details are not available for this payment.');
+      return;
+    }
+    if (!Number.isSafeInteger(customerIdValue) || customerIdValue <= 0) {
+      Alert.alert('Missing Customer', 'Please sign in again before making a payment.');
+      return;
+    }
+    if (Platform.OS === 'web') {
+      Alert.alert('Paytm Unavailable', 'Paytm checkout is available in the Android and iOS apps.');
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
-      const createOrderRes = await fetch(`${INTOWN_API_BASE}/payment/create-order`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
-          customerId: customerIdValue,
-          amount: finalPaidAmount,
-          subscriptionPlan: SHOP_SUBSCRIPTION_PLAN,
-          description,
-          notes: {
-            type: 'CUSTOMER_SHOP_PAYMENT',
-            paymentMethod: 'upi',
-            customerId: String(customerIdValue),
-            merchantId: String(merchantIdValue),
-            totalPrice: String(amountValue),
-            inTownPrice: String(intownPrice),
-            inTownSavings: String(Math.max(0, intownSavings)),
-            payablePrice: String(finalPaidAmount),
-          },
-        }),
-      });
+      const orderId = createPaytmOrderId(merchantIdValue);
+      const initiation = await initiatePaytmPayment(orderId, customerIdValue, finalPaidAmount);
+      const paymentMid = initiation.mid || getPaytmMid();
+      if (!paymentMid) {
+        throw new Error('Paytm MID is missing. Configure EXPO_PUBLIC_PAYTM_MID or return body.mid from the initiate API.');
+      }
+      const PaytmAllInOneSDK = require('paytmpayments-allinone-react-native').default;
+      const result = await PaytmAllInOneSDK.startTransaction(
+        orderId,
+        paymentMid,
+        initiation.txnToken,
+        finalPaidAmount.toFixed(2),
+        getPaytmCallbackUrl(),
+        isPaytmStaging(),
+        false,
+        `paytm${paymentMid}`,
+      );
 
-      const orderData = await createOrderRes.json().catch(() => ({}));
-      if (!createOrderRes.ok) {
-        throw new Error(
-          orderData.message ||
-          orderData.error ||
-          `Order creation failed (${createOrderRes.status})`
-        );
+      if (
+        result?.STATUS !== 'TXN_SUCCESS' ||
+        (result?.ORDERID && result.ORDERID !== orderId) ||
+        (result?.TXNAMOUNT && Number(result.TXNAMOUNT) !== Number(finalPaidAmount.toFixed(2)))
+      ) {
+        throw new Error(result?.RESPMSG || 'Paytm did not confirm this payment.');
       }
 
-      const orderAmount = Number(orderData.amount ?? finalPaidAmount);
-      if (!orderData.razorpayOrderId || !Number.isFinite(orderAmount) || orderAmount <= 0) {
-        throw new Error('Razorpay order response is missing valid payment details.');
-      }
+      await verifyPaytmPayment(orderId, customerIdValue, finalPaidAmount);
 
-      const razorpayOptions = {
-        description,
-        image: CHECKOUT_LOGO,
-        currency: orderData.currency || 'INR',
-        key: orderData.keyId || RAZORPAY_KEY_ID,
-        amount: String(Math.round(orderAmount * 100)),
-        name: 'INtown',
-        order_id: orderData.razorpayOrderId,
-        prefill: { contact: customerPhone || '', name: '' },
-        method: { upi: true },
-        ...(Platform.OS === 'web'
-          ? {
-              config: {
-                display: {
-                  blocks: {
-                    upi_only: {
-                      name: 'Pay via UPI',
-                      instruments: [{ method: 'upi' }],
-                    },
-                  },
-                  sequence: ['block.upi_only'],
-                  preferences: { show_default_blocks: false },
-                },
-              },
-            }
-          : {}),
-        theme: { color: '#FF8A00' },
-      };
-
-      let paymentResponse: any;
-      if (upiOnly) onClose();
-      if (Platform.OS === 'web') {
-        const loaded = await loadRazorpayWebScript();
-        if (!loaded) throw new Error('Unable to load Razorpay. Please check your internet connection.');
-        checkoutOpened = true;
-        paymentResponse = await openRazorpayWeb(razorpayOptions);
-      } else {
-        let RazorpayCheckout: any;
-        try {
-          RazorpayCheckout = require('react-native-razorpay').default;
-        } catch {
-          throw new Error('Payment module not available. Please update the app.');
-        }
-        checkoutOpened = true;
-        paymentResponse = await RazorpayCheckout.open(razorpayOptions);
-      }
-
-      const verifyRes = await fetch(`${INTOWN_API_BASE}/payment/verify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
-          razorpayPaymentId: paymentResponse.razorpay_payment_id,
-          razorpayOrderId: paymentResponse.razorpay_order_id,
-          razorpaySignature: paymentResponse.razorpay_signature,
-          amount: orderAmount,
-          subscriptionPlan: SHOP_SUBSCRIPTION_PLAN,
-          customerId: customerIdValue,
-        }),
-      });
-      const verifyData = await verifyRes.json().catch(() => ({}));
-      if (!verifyRes.ok || verifyData?.status === 'FAILED') {
-        throw new Error(verifyData?.message || 'Payment verification failed.');
-      }
-      paymentVerified = true;
-
-      const transactionRes = await fetch(`${INTOWN_API_BASE}/transactions/`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
-          customerId: customerIdValue,
-          merchantId: merchantIdValue,
-          totalPrice: amountValue,
-          inTownPrice: intownPrice,
-          inTownSavings: Math.max(0, intownSavings),
-          payablePrice: finalPaidAmount,
-        }),
-      });
-      const transactionData = await transactionRes.json().catch(() => ({}));
-      if (!transactionRes.ok) {
-        Alert.alert(
-          'Payment Verified',
-          transactionData.message ||
-            'Your payment was verified, but the shop transaction could not be recorded. Please contact support before trying again.'
-        );
-        return;
-      }
-
-      void useINCoinsStore.getState().refresh();
-      onSuccess(amountValue, Math.max(0, intownSavings), paymentResponse.method || 'UPI');
+      onSuccess(finalPaidAmount, Math.max(0, intownSavings), 'Paytm');
       setAmount('');
-      setInstantSavingsInput('');
       Alert.alert(
-        'Payment Successful',
-        'Your payment was verified and submitted to the merchant for approval.',
-        [{ text: 'OK', onPress: () => {
-          onClose();
-          router.replace((redirectTo || '/member-dashboard') as any);
-        } }]
+        'Payment Submitted',
+        'Paytm payment verified successfully. Your transaction is being processed.',
+        [{
+          text: 'OK',
+          onPress: () => {
+            onClose();
+            router.replace((redirectTo || '/member-dashboard') as any);
+          },
+        }],
       );
     } catch (error: any) {
-      console.error('Razorpay shop payment error:', error);
-      if (error?.code === 'PAYMENT_CANCELLED' || String(error?.description || '').toLowerCase().includes('cancel')) {
-        Alert.alert('Payment Cancelled', 'You cancelled the payment. You can try again anytime.');
-      } else if (paymentVerified) {
-        Alert.alert(
-          'Payment Verified',
-          'Your payment was verified, but the shop transaction could not be confirmed. Please contact support before trying again.'
-        );
-      } else if (checkoutOpened) {
-        Alert.alert(
-          'Payment Status Uncertain',
-          'Razorpay opened, but payment verification did not complete. Check your payment status before trying again.'
-        );
+      console.error('Paytm shop payment error:', error);
+      const message = String(error?.message || error || '');
+      if (/cancel/i.test(message)) {
+        Alert.alert('Payment Cancelled', 'You cancelled the Paytm payment. You can try again anytime.');
       } else {
-        Alert.alert('Payment Failed', error?.message || 'Unable to start Razorpay checkout.');
+        Alert.alert('Payment Failed', message || 'Unable to start Paytm checkout.');
       }
     } finally {
       setIsSubmitting(false);
@@ -581,36 +447,21 @@ export default function PaymentModal({
           {upiOnly ? (
             <View style={styles.chooserContainer}>
               <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Pay with Razorpay</Text>
+                <Text style={styles.modalTitle}>Pay with Paytm</Text>
                 <TouchableOpacity onPress={handleDismiss}>
                   <Ionicons name="close" size={28} color="#666" />
                 </TouchableOpacity>
               </View>
 
-              <TouchableOpacity
-                style={styles.walletCheckboxRow}
-                onPress={() => setIsWalletSelected(selected => !selected)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: isWalletSelected }}
-                testID="wallet-checkbox"
-              >
-                <Ionicons
-                  name={isWalletSelected ? 'checkbox' : 'square-outline'}
-                  size={24}
-                  color={isWalletSelected ? '#2E7D32' : '#666'}
-                />
-                <Text style={styles.walletCheckboxLabel}>Use Cash Wallet</Text>
-                {isWalletLoading ? <ActivityIndicator size="small" color="#FF8A00" /> : null}
-              </TouchableOpacity>
-
               <View style={styles.amountSection}>
-                <Text style={styles.label}>Total amount</Text>
+                <Text style={styles.label}>Bill amount</Text>
                 <View style={styles.amountInputWrapper}>
                   <Text style={styles.amountPrefix}>₹</Text>
                   <TextInput
                     style={styles.amountInput}
                     value={amount}
                     onChangeText={setAmount}
+                    editable={!isSubmitting}
                     placeholder="Enter amount"
                     keyboardType="decimal-pad"
                     placeholderTextColor="#999"
@@ -620,30 +471,20 @@ export default function PaymentModal({
                 </View>
               </View>
 
-              {!!walletError && <Text style={styles.walletCheckboxNote}>{walletError}</Text>}
-              <View style={styles.walletTotalSummary}>
-                <View style={styles.walletTotalRow}>
-                  <Text style={styles.walletTotalLabel}>Wallet balance</Text>
-                  <Text style={styles.walletTotalValue}>
-                    ₹{(walletBalance ?? 0).toFixed(2)}
-                  </Text>
-                </View>
-                <View style={styles.walletTotalRow}>
-                  <Text style={styles.walletTotalLabel}>Total bill</Text>
-                  <Text style={styles.walletTotalValue}>₹{displayedBillTotal.toFixed(2)}</Text>
-                </View>
-              </View>
+              <Text style={styles.chooserSubtitle}>
+                Amount to pay: ₹{Number.isFinite(amountValue) && amountValue > 0 ? amountValue.toFixed(2) : '0.00'}
+              </Text>
 
               <TouchableOpacity
                 style={[styles.payButton, isSubmitting && styles.payButtonDisabled]}
-                onPress={handleRazorpayPayment}
+                onPress={handlePaytmPayment}
                 disabled={isSubmitting}
                 testID="pay-bill-button"
               >
                 {isSubmitting ? (
                   <ActivityIndicator size="small" color="#FFF" />
                 ) : (
-                  <Text style={styles.payButtonText}>Pay Bill</Text>
+                  <Text style={styles.payButtonText}>Pay with Paytm</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -726,6 +567,34 @@ export default function PaymentModal({
                   size={22}
                   color="#999"
                 />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.chooserOption}
+                onPress={handlePaytmPayment}
+                disabled={isSubmitting}
+                testID="pay-paytm-option"
+              >
+                <View style={styles.chooserIconWrap}>
+                  <Ionicons
+                    name="phone-portrait-outline"
+                    size={28}
+                    color="#00AEEF"
+                  />
+                </View>
+
+                <View style={styles.chooserTextWrap}>
+                  <Text style={styles.chooserOptionTitle}>Paytm</Text>
+                  <Text style={styles.chooserOptionDesc}>
+                    Pay securely with Paytm
+                  </Text>
+                </View>
+
+                {isSubmitting ? (
+                  <ActivityIndicator size="small" color="#00AEEF" />
+                ) : (
+                  <Ionicons name="chevron-forward" size={22} color="#999" />
+                )}
               </TouchableOpacity>
 
             </View>

@@ -423,6 +423,7 @@ export default function MemberNavigate() {
         customerId={customerId ?? undefined}
         merchantName={shopName || 'Shop'}
         redirectTo={redirectTo}
+        upiOnly
       />
     </SafeAreaView>
   );

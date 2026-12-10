@@ -7,6 +7,7 @@ import { useAuthStore } from '../store/authStore';
 import { LoginRequiredModal } from '../components/LoginRequiredModal';
 import { INTOWN_API_BASE } from '../utils/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { DirectBillPayment, getCustomerDirectBillPayments } from '../utils/commissionApi';
 
 interface ApiTransaction {
   transactionId: number;
@@ -31,7 +32,7 @@ type FilterType = 'all' | 'this_month' | 'this_year';
 
 export default function PaymentHistory() {
   const router = useRouter();
-  const { user, isAuthenticated, isGuest } = useAuthStore();
+  const { user, token, isAuthenticated, isGuest } = useAuthStore();
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -42,12 +43,14 @@ export default function PaymentHistory() {
   }, [isGuest, isAuthenticated]);
   const [refreshing, setRefreshing] = useState(false);
   const [transactions, setTransactions] = useState<ApiTransaction[]>([]);
+  const [billPayments, setBillPayments] = useState<DirectBillPayment[]>([]);
   const [lifetimeStats, setLifetimeStats] = useState({ totalSpent: 0, totalSaved: 0, totalPaid: 0, count: 0 });
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
   const [subscriptionPlan, setSubscriptionPlan] = useState<string | null>(null);
 
   const fetchPaymentData = useCallback(async () => {
     try {
+      let directPayments: DirectBillPayment[] = [];
       const customerId = await AsyncStorage.getItem('customer_id');
       const effectiveId = customerId || user?.id;
 
@@ -66,15 +69,29 @@ export default function PaymentHistory() {
 
       setSubscriptionPlan(storedPlan);
 
+      if (token) {
+        try {
+          const response = await getCustomerDirectBillPayments(effectiveId, token);
+          directPayments = Array.isArray(response) ? response : [];
+          setBillPayments(directPayments);
+        } catch (commissionError) {
+          // Keep legacy transaction history usable if the commission API is unavailable.
+          console.warn('Could not load direct UPI bill history:', commissionError);
+        }
+      }
+
       if (!response.ok) throw new Error(`API failed: ${response.status}`);
 
       const data: SavingsApiResponse = await response.json();
 
+      const completedDirectPayments = directPayments.filter(payment => payment.paymentStatus === 'PAID');
+      const directBillTotal = completedDirectPayments.reduce((sum, payment) => sum + payment.totalBillAmount, 0);
+      const directCashbackTotal = completedDirectPayments.reduce((sum, payment) => sum + payment.customerCashbackAmount, 0);
       setLifetimeStats({
-        totalSpent: data.lifetime?.totalPrice ?? 0,
-        totalSaved: data.lifetime?.intownSavings ?? 0,
-        totalPaid: data.lifetime?.totalPayablePrice ?? 0,
-        count: data.lifetime?.transactionCount ?? 0,
+        totalSpent: (data.lifetime?.totalPrice ?? 0) + directBillTotal,
+        totalSaved: (data.lifetime?.intownSavings ?? 0) + directCashbackTotal,
+        totalPaid: (data.lifetime?.totalPayablePrice ?? 0) + directBillTotal,
+        count: (data.lifetime?.transactionCount ?? 0) + completedDirectPayments.length,
       });
 
       const sorted = (data.transactions || []).sort(
@@ -87,7 +104,7 @@ export default function PaymentHistory() {
       setIsLoading(false);
       setRefreshing(false);
     }
-  }, [user?.id]);
+  }, [user?.id, token]);
 
   useEffect(() => {
     fetchPaymentData();
@@ -109,6 +126,14 @@ export default function PaymentHistory() {
       return txDate.getFullYear() === now.getFullYear();
     }
     return true;
+  });
+  const filteredBillPayments = billPayments.filter(payment => {
+    if (activeFilter === 'all') return true;
+    const date = new Date(payment.paidAt || payment.created || '');
+    const now = new Date();
+    return activeFilter === 'this_month'
+      ? date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear()
+      : date.getFullYear() === now.getFullYear();
   });
 
   const formatDate = (dateStr: string) => {
@@ -227,6 +252,31 @@ export default function PaymentHistory() {
           </View>
         )}
 
+        {!!billPayments.length && (
+          <View style={styles.transactionList} testID="direct-bill-payment-history">
+            <Text style={styles.sectionTitle}>Direct UPI Bill Payments ({billPayments.length})</Text>
+            {filteredBillPayments.map(payment => (
+                <View key={`bill-${payment.paymentReference}`} style={styles.transactionCard} testID={`direct-bill-${payment.id}`}>
+                  <View style={styles.txLeft}>
+                    <View style={styles.txIconWrap}><Ionicons name="card-outline" size={20} color="#FF8A00" /></View>
+                    <View style={styles.txInfo}>
+                      <Text style={styles.txBusinessName} numberOfLines={1}>Merchant #{payment.merchantId}</Text>
+                      <Text style={styles.txDate}>{formatDate(payment.paidAt || payment.created || '')} · {payment.paymentStatus}</Text>
+                      <Text style={styles.txDate}>Ref: {payment.paymentReference}</Text>
+                    </View>
+                  </View>
+                  <View style={styles.txRight}>
+                    <Text style={styles.txAmount}>{formatCurrency(payment.totalBillAmount)}</Text>
+                    {payment.customerCashbackAmount > 0 && <View style={styles.txSavingsBadge}>
+                      <Ionicons name="arrow-down" size={10} color="#4CAF50" />
+                      <Text style={styles.txSavingsText}>Cashback {formatCurrency(payment.customerCashbackAmount)}</Text>
+                    </View>}
+                  </View>
+                </View>
+              ))}
+          </View>
+        )}
+
         {/* Filter Tabs */}
         <View style={styles.filterRow}>
           {([
@@ -248,7 +298,7 @@ export default function PaymentHistory() {
         </View>
 
         {/* Transaction List */}
-        {filteredTransactions.length === 0 ? (
+        {filteredTransactions.length === 0 && filteredBillPayments.length === 0 ? (
           <View style={styles.emptyState} data-testid="empty-state">
             <Ionicons name="document-text-outline" size={56} color="#CCC" />
             <Text style={styles.emptyTitle}>No Transactions Yet</Text>
