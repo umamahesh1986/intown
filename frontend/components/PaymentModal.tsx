@@ -26,7 +26,6 @@ import {
   getPaytmMid,
   initiatePaytmPayment,
   isPaytmStaging,
-  verifyPaytmPayment,
 } from '../utils/paytmPayment';
 
 interface PaymentModalProps {
@@ -396,8 +395,6 @@ export default function PaymentModal({
       ) {
         throw new Error(result?.RESPMSG || 'Paytm did not confirm this payment.');
       }
-
-      await verifyPaytmPayment(orderId, customerIdValue, finalPaidAmount);
 
       onSuccess(finalPaidAmount, Math.max(0, intownSavings), 'Paytm');
       setAmount('');

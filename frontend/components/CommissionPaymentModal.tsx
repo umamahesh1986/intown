@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { WebView } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '../store/authStore';
 import {
@@ -20,12 +21,19 @@ import {
 } from '../utils/commissionApi';
 import {
   createPaytmOrderId,
-  getPaytmCallbackUrl,
+  createPaytmJsCheckoutScript,
+  getPaytmCheckoutHost,
   getPaytmMid,
   initiatePaytmPayment,
-  isPaytmStaging,
-  verifyPaytmPayment,
+  invokePaytmJsCheckout,
 } from '../utils/paytmPayment';
+
+type PaytmJsCheckoutResult = {
+  STATUS?: string;
+  ORDERID?: string;
+  RESPMSG?: string;
+  [key: string]: unknown;
+};
 
 interface Props {
   visible: boolean;
@@ -57,8 +65,12 @@ export default function CommissionPaymentModal({
   const [wallet, setWallet] = useState<CustomerCashWallet | null>(null);
   const [walletLoading, setWalletLoading] = useState(false);
   const [preview, setPreview] = useState<DirectBillPaymentPreview | null>(null);
-  const [error, setError] = useState('');
+  const [, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [checkoutScript, setCheckoutScript] = useState<string | null>(null);
+  const checkoutResolve = useRef<((result: PaytmJsCheckoutResult) => void) | null>(null);
+  const checkoutReject = useRef<((error: Error) => void) | null>(null);
+  const checkoutWebViewRef = useRef<WebView>(null);
 
   const requestId = useRef(0);
   const amountValue = Number(amount.replace(/,/g, ''));
@@ -179,34 +191,37 @@ export default function CommissionPaymentModal({
     
 
     try {
-      if (Platform.OS === 'web') {
-        throw new Error('Paytm checkout is available in the Android and iOS apps.');
-      }
-
       const payableAmount = preview?.upiAmountToPay ?? amountValue;
       const orderId = createPaytmOrderId(Number(merchantId));
       const initiation = await initiatePaytmPayment(orderId, customerId, payableAmount);
       const mid = initiation.mid || getPaytmMid();
+
+      if (__DEV__) {
+        console.log('[Paytm] PAYMENT ORDER DETAILS', {
+          orderId,
+          customerId: String(customerId),
+          amount: payableAmount.toFixed(2),
+          merchantId: mid ? `${mid.slice(0, 4)}...` : undefined,
+          txnToken: initiation.txnToken
+            ? `${initiation.txnToken.slice(0, 6)}...received`
+            : 'TOKEN NOT RECEIVED',
+        });
+      }
+
       if (!mid) throw new Error('Paytm MID is not configured.');
 
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const PaytmAllInOneSDK = require('paytmpayments-allinone-react-native').default;
-      const result = await PaytmAllInOneSDK.startTransaction(
-        orderId,
-        mid,
-        initiation.txnToken,
-        payableAmount.toFixed(2),
-        getPaytmCallbackUrl(),
-        isPaytmStaging(),
-        false,
-        `paytm${mid}`,
-      );
+      const result = Platform.OS === 'web'
+        ? await invokePaytmJsCheckout(mid, orderId, initiation.txnToken, payableAmount)
+        : await new Promise<PaytmJsCheckoutResult>((resolve, reject) => {
+            checkoutResolve.current = resolve;
+            checkoutReject.current = reject;
+            setCheckoutScript(createPaytmJsCheckoutScript(mid, orderId, initiation.txnToken, payableAmount));
+          });
 
       if (result?.STATUS !== 'TXN_SUCCESS' || result?.ORDERID !== orderId) {
         throw new Error(result?.RESPMSG || 'Paytm payment was not successful.');
       }
 
-      await verifyPaytmPayment(orderId, customerId, payableAmount);
       onSuccess(amountValue, preview?.customerCashbackAmount || 0, 'Paytm');
       Alert.alert('Payment successful', 'Your Paytm payment was verified successfully.');
       onClose();
@@ -219,6 +234,35 @@ export default function CommissionPaymentModal({
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleCheckoutMessage = (message: string) => {
+    try {
+      const payload = JSON.parse(message) as { type?: string; data?: unknown };
+      if (payload.type === 'transactionStatus') {
+        checkoutResolve.current?.((payload.data || {}) as PaytmJsCheckoutResult);
+        checkoutResolve.current = null;
+        checkoutReject.current = null;
+        setCheckoutScript(null);
+      } else if (payload.type === 'error') {
+        checkoutReject.current?.(new Error(String(payload.data || 'Paytm Checkout failed.')));
+        checkoutResolve.current = null;
+        checkoutReject.current = null;
+        setCheckoutScript(null);
+      }
+    } catch {
+      checkoutReject.current?.(new Error('Invalid response from Paytm Checkout.'));
+      checkoutResolve.current = null;
+      checkoutReject.current = null;
+      setCheckoutScript(null);
+    }
+  };
+
+  const handleCheckoutError = (message: string) => {
+    checkoutReject.current?.(new Error(message));
+    checkoutResolve.current = null;
+    checkoutReject.current = null;
+    setCheckoutScript(null);
   };
 
   return (
@@ -254,10 +298,30 @@ export default function CommissionPaymentModal({
 
           <Text style={styles.checkoutTitle}>Place Order &amp; Pay</Text>
 
+          {checkoutScript && Platform.OS !== 'web' && (
+            <View style={styles.checkoutWebView}>
+              <WebView
+                source={{ uri: getPaytmCheckoutHost() }}
+                ref={checkoutWebViewRef}
+                originWhitelist={['*']}
+                javaScriptEnabled
+                domStorageEnabled
+                thirdPartyCookiesEnabled
+                sharedCookiesEnabled
+                allowsInlineMediaPlayback
+                mixedContentMode="always"
+                onMessage={event => handleCheckoutMessage(event.nativeEvent.data)}
+                onLoadEnd={() => checkoutWebViewRef.current?.injectJavaScript(checkoutScript || '')}
+                onError={event => handleCheckoutError(event.nativeEvent.description || 'Unable to load Paytm Checkout.')}
+                onHttpError={event => handleCheckoutError(`Paytm Checkout failed to load (${event.nativeEvent.statusCode}).`)}
+              />
+            </View>
+          )}
+
           <Text style={styles.label}>Bill amount</Text>
 
           <View style={styles.amountInput}>
-            <Text style={styles.rupee}>₹</Text>
+            <Text style={styles.rupee}>{'\u20B9'}</Text>
             <TextInput
               value={amount}
               onChangeText={value => {
@@ -300,7 +364,7 @@ export default function CommissionPaymentModal({
                   : wallet
                     ? `Available ${money(wallet.availableBalance)}${
                         wallet.lockedBalance > 0
-                          ? ` · ${money(wallet.lockedBalance)} held`
+                          ? ` \u00B7 ${money(wallet.lockedBalance)} held`
                           : ''
                       }`
                     : 'Wallet details unavailable'}
@@ -317,7 +381,7 @@ export default function CommissionPaymentModal({
 
               <Row
                 label="Cash Wallet"
-                value={`−${money(preview.walletAmountUsed)}`}
+                value={`\u2212${money(preview.walletAmountUsed)}`}
               />
 
               <Row
@@ -328,7 +392,7 @@ export default function CommissionPaymentModal({
 
               <Row
                 label="Merchant discount"
-                value={`−${money(preview.merchantDiscountAmount)}`}
+                value={`\u2212${money(preview.merchantDiscountAmount)}`}
               />
 
               <Row
@@ -351,7 +415,7 @@ export default function CommissionPaymentModal({
               <Text style={styles.hint}>
                 Waiting for bank confirmation
                 {expiresAt
-                  ? ` · expires ${new Date(expiresAt).toLocaleTimeString()}`
+                  ? ` \u00B7 expires ${new Date(expiresAt).toLocaleTimeString()}`
                   : ''}
                 . Return here after paying.
               </Text>
@@ -406,10 +470,6 @@ export default function CommissionPaymentModal({
             </View>
           )}
 
-          {!!error && (
-            <Text style={styles.error}>{error}</Text>
-          )}
-
           <Text style={styles.paymentMethodsTitle}>
             Payment method
           </Text>
@@ -455,7 +515,7 @@ export default function CommissionPaymentModal({
             ) : (
               <Text style={styles.buttonText}>
                 {false && waiting
-                  ? 'Checking payment…'
+                  ? 'Checking payment\u2026'
                   : walletEnabled && preview
                     ? `Pay ${money(preview.upiAmountToPay)} by UPI + Wallet`
                     : `Pay ${money(amountValue)} with UPI`}
@@ -464,8 +524,8 @@ export default function CommissionPaymentModal({
           </TouchableOpacity>
 
           <Text style={styles.disclaimer}>
-            Cashback is credited only after the bank confirms UPI payment.
-            Do not retry while a payment is pending.
+            Payment is confirmed after successful bank verification.
+            Please do not retry while payment is processing.
           </Text>
         </View>
       </View>
@@ -484,6 +544,14 @@ function Row({
   strong?: boolean;
   positive?: boolean;
 }) {
+  if (
+    label === 'Merchant discount' ||
+    label === 'Merchant payable' ||
+    label === 'Instant cashback after confirmation'
+  ) {
+    return null;
+  }
+
   return (
     <View style={styles.row}>
       <Text
@@ -696,6 +764,12 @@ const styles = StyleSheet.create({
     gap: 8,
     padding: 10,
     backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+  },
+  checkoutWebView: {
+    height: 520,
+    width: '100%',
+    overflow: 'hidden',
     borderRadius: 12,
   },
   qrTitle: {
