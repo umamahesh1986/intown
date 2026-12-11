@@ -20,8 +20,8 @@ import {
   previewDirectBillPayment,
 } from '../utils/commissionApi';
 import {
-  createPaytmOrderId,
   createPaytmJsCheckoutScript,
+  createPaytmOrderId,
   getPaytmCheckoutHost,
   getPaytmMid,
   initiatePaytmPayment,
@@ -196,36 +196,27 @@ export default function CommissionPaymentModal({
       const initiation = await initiatePaytmPayment(orderId, customerId, payableAmount);
       const mid = initiation.mid || getPaytmMid();
 
-      if (__DEV__) {
-        console.log('[Paytm] PAYMENT ORDER DETAILS', {
-          orderId,
-          customerId: String(customerId),
-          amount: payableAmount.toFixed(2),
-          merchantId: mid ? `${mid.slice(0, 4)}...` : undefined,
-          txnToken: initiation.txnToken
-            ? `${initiation.txnToken.slice(0, 6)}...received`
-            : 'TOKEN NOT RECEIVED',
-        });
+      if (!mid) {
+        throw new Error('Paytm MID is not configured. Set EXPO_PUBLIC_PAYTM_MID.');
       }
-
-      if (!mid) throw new Error('Paytm MID is not configured.');
 
       const result = Platform.OS === 'web'
         ? await invokePaytmJsCheckout(mid, orderId, initiation.txnToken, payableAmount)
         : await new Promise<PaytmJsCheckoutResult>((resolve, reject) => {
             checkoutResolve.current = resolve;
             checkoutReject.current = reject;
-            setCheckoutScript(createPaytmJsCheckoutScript(mid, orderId, initiation.txnToken, payableAmount));
+            setCheckoutScript(
+              createPaytmJsCheckoutScript(mid, orderId, initiation.txnToken, payableAmount),
+            );
           });
 
-      if (result?.STATUS !== 'TXN_SUCCESS' || result?.ORDERID !== orderId) {
+      if (result?.STATUS !== 'TXN_SUCCESS' || (result?.ORDERID && result.ORDERID !== orderId)) {
         throw new Error(result?.RESPMSG || 'Paytm payment was not successful.');
       }
 
       onSuccess(amountValue, preview?.customerCashbackAmount || 0, 'Paytm');
       Alert.alert('Payment successful', 'Your Paytm payment was verified successfully.');
       onClose();
-      return;
 
     } catch (e: any) {
       const message = e?.message || 'Unable to start payment.';
@@ -296,8 +287,6 @@ export default function CommissionPaymentModal({
             </Text>
           </View>
 
-          <Text style={styles.checkoutTitle}>Place Order &amp; Pay</Text>
-
           {checkoutScript && Platform.OS !== 'web' && (
             <View style={styles.checkoutWebView}>
               <WebView
@@ -311,30 +300,12 @@ export default function CommissionPaymentModal({
                 allowsInlineMediaPlayback
                 mixedContentMode="always"
                 onMessage={event => handleCheckoutMessage(event.nativeEvent.data)}
-                onLoadEnd={() => checkoutWebViewRef.current?.injectJavaScript(checkoutScript || '')}
+                onLoadEnd={() => checkoutWebViewRef.current?.injectJavaScript(checkoutScript)}
                 onError={event => handleCheckoutError(event.nativeEvent.description || 'Unable to load Paytm Checkout.')}
                 onHttpError={event => handleCheckoutError(`Paytm Checkout failed to load (${event.nativeEvent.statusCode}).`)}
               />
             </View>
           )}
-
-          <Text style={styles.label}>Bill amount</Text>
-
-          <View style={styles.amountInput}>
-            <Text style={styles.rupee}>{'\u20B9'}</Text>
-            <TextInput
-              value={amount}
-              onChangeText={value => {
-                setAmount(value);
-                setError('');
-              }}
-              keyboardType="decimal-pad"
-              placeholder="0.00"
-              style={styles.input}
-              accessibilityLabel="Bill amount"
-              editable={!busy}
-            />
-          </View>
 
           <TouchableOpacity
             style={styles.walletRow}
@@ -372,11 +343,30 @@ export default function CommissionPaymentModal({
             </View>
           </TouchableOpacity>
 
+          <Text style={styles.label}>Bill amount</Text>
+
+          <View style={styles.amountInput}>
+            <Text style={styles.rupee}>{'\u20B9'}</Text>
+            <TextInput
+              value={amount}
+              onChangeText={value => {
+                setAmount(value);
+                setError('');
+              }}
+              keyboardType="decimal-pad"
+              placeholder="0.00"
+              style={styles.input}
+              accessibilityLabel="Bill amount"
+              editable={!busy}
+            />
+          </View>
+
           {preview && (
             <View style={styles.breakdown}>
               <Row
-                label="Bill total"
-                value={money(preview.totalBillAmount)}
+                label="Pay through UPI"
+                value={money(preview.upiAmountToPay)}
+                strong
               />
 
               <Row
@@ -385,9 +375,8 @@ export default function CommissionPaymentModal({
               />
 
               <Row
-                label="Pay through UPI"
-                value={money(preview.upiAmountToPay)}
-                strong
+                label="Bill total"
+                value={money(preview.totalBillAmount)}
               />
 
               <Row
@@ -469,25 +458,6 @@ export default function CommissionPaymentModal({
               </TouchableOpacity>
             </View>
           )}
-
-          <Text style={styles.paymentMethodsTitle}>
-            Payment method
-          </Text>
-
-          <View style={styles.methodRow}>
-            <Ionicons
-              name="qr-code-outline"
-              size={22}
-              color="#12A8E0"
-            />
-
-            <View style={styles.methodCopy}>
-              <Text style={styles.methodName}>UPI</Text>
-              <Text style={styles.methodHint}>
-                Pay using Paytm, Google Pay or PhonePe
-              </Text>
-            </View>
-          </View>
 
           <TouchableOpacity
             onPress={() => void pay()}
@@ -619,18 +589,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     marginTop: 8,
   },
-  checkoutTitle: {
-    color: '#334155',
-    fontSize: 17,
-    fontWeight: '800',
-    marginTop: 2,
-  },
-  paymentMethodsTitle: {
-    color: '#475569',
-    fontSize: 13,
-    fontWeight: '700',
-    marginTop: 2,
-  },
   merchant: {
     color: '#64748B',
     fontSize: 13,
@@ -713,27 +671,6 @@ const styles = StyleSheet.create({
     color: '#B42318',
     fontSize: 12,
   },
-  methodRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 12,
-    borderRadius: 10,
-    backgroundColor: '#F4FBFE',
-  },
-  methodCopy: {
-    flex: 1,
-  },
-  methodName: {
-    color: '#334155',
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  methodHint: {
-    color: '#94A3B8',
-    fontSize: 11,
-    marginTop: 2,
-  },
   button: {
     minHeight: 50,
     alignItems: 'center',
@@ -766,12 +703,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
     borderRadius: 12,
   },
-  checkoutWebView: {
-    height: 520,
-    width: '100%',
-    overflow: 'hidden',
-    borderRadius: 12,
-  },
   qrTitle: {
     color: '#14223B',
     fontSize: 13,
@@ -794,6 +725,12 @@ const styles = StyleSheet.create({
   },
   qrDarkCell: {
     backgroundColor: '#111827',
+  },
+  checkoutWebView: {
+    height: 520,
+    width: '100%',
+    overflow: 'hidden',
+    borderRadius: 12,
   },
   copyButton: {
     flexDirection: 'row',

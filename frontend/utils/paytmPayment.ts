@@ -3,8 +3,8 @@ import { INTOWN_API_BASE, IS_PRODUCTION_API } from './api';
 
 const PAYTM_BACKEND_BASE_URL = INTOWN_API_BASE.replace(/\/IN\/?$/, '');
 
-// Actual Paytm MID USE
-const PAYTM_MID = '';
+// Configure the real merchant ID through EXPO_PUBLIC_PAYTM_MID.
+const PAYTM_MID = (process.env.EXPO_PUBLIC_PAYTM_MID || '').trim();
 
 export interface PaytmInitiateResponse {
   txnToken: string;
