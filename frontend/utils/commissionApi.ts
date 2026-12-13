@@ -113,7 +113,15 @@ async function commissionRequest<T>(
   method = 'GET',
   body?: unknown,
 ): Promise<T> {
-  const response = await fetch(`${INTOWN_API_BASE}/commission/${path}`, {
+  const url = `${INTOWN_API_BASE}/commission/${path}`;
+
+  console.log('[COMMISSION API] Request:', {
+    url,
+    method,
+    body,
+  });
+
+  const response = await fetch(url, {
     method,
     headers: {
       Accept: 'application/json',
@@ -123,17 +131,48 @@ async function commissionRequest<T>(
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 
-  const data = await response.json().catch(() => null);
+  const responseText = await response.text();
+
+  console.log('[COMMISSION API] Response:', {
+    url,
+    status: response.status,
+    statusText: response.statusText,
+    body: responseText,
+  });
 
   if (!response.ok) {
+    let errorMessage = responseText;
+
+    try {
+      const errorData = JSON.parse(responseText);
+      errorMessage =
+        errorData?.message ||
+        errorData?.error ||
+        responseText;
+    } catch {
+      // Response is not JSON.
+    }
+
     throw new Error(
-      data?.message ||
-        data?.error ||
-        `Commission API request failed (${response.status}).`,
+      `Commission API failed (${response.status}): ${
+        errorMessage || response.statusText
+      }`,
     );
   }
 
-  return data as T;
+  if (response.status === 204 || !responseText.trim()) {
+    throw new Error(
+      `Commission API returned empty response (${response.status}): ${url}`,
+    );
+  }
+
+  try {
+    return JSON.parse(responseText) as T;
+  } catch {
+    throw new Error(
+      `Invalid JSON response from Commission API: ${url}`,
+    );
+  }
 }
 
 export function previewDirectBillPayment(

@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -23,12 +24,11 @@ import {
   createPaytmJsCheckoutScript,
   createPaytmOrderId,
   getPaytmCheckoutHost,
-  getPaytmMid,
   initiatePaytmPayment,
   invokePaytmJsCheckout,
 } from '../utils/paytmPayment';
 
-type PaytmJsCheckoutResult = {
+type PaytmCheckoutResult = {
   STATUS?: string;
   ORDERID?: string;
   RESPMSG?: string;
@@ -56,7 +56,6 @@ export default function CommissionPaymentModal({
   onSuccess,
   merchantId,
   customerId,
-  merchantName,
 }: Props) {
   const { token } = useAuthStore();
 
@@ -64,43 +63,61 @@ export default function CommissionPaymentModal({
   const [walletEnabled, setWalletEnabled] = useState(false);
   const [wallet, setWallet] = useState<CustomerCashWallet | null>(null);
   const [walletLoading, setWalletLoading] = useState(false);
-  const [preview, setPreview] = useState<DirectBillPaymentPreview | null>(null);
-  const [, setError] = useState('');
+  const [preview, setPreview] =
+    useState<DirectBillPaymentPreview | null>(null);
+  const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [checkoutScript, setCheckoutScript] = useState<string | null>(null);
-  const checkoutResolve = useRef<((result: PaytmJsCheckoutResult) => void) | null>(null);
-  const checkoutReject = useRef<((error: Error) => void) | null>(null);
-  const checkoutWebViewRef = useRef<WebView>(null);
 
+  const checkoutResolve = useRef<
+    ((result: PaytmCheckoutResult) => void) | null
+  >(null);
+
+  const checkoutReject = useRef<
+    ((error: Error) => void) | null
+  >(null);
+
+  const checkoutWebViewRef = useRef<WebView>(null);
   const requestId = useRef(0);
+  const injected = useRef(false);
+
   const amountValue = Number(amount.replace(/,/g, ''));
-  const waiting = false;
-  const expiresAt = '';
-  const upiFallback = { url: '', reference: '' };
-  const qrRows: boolean[][] = [];
-  const qrCellSize = 0;
+
+  const validAmount =
+    amount.trim() !== '' &&
+    Number.isFinite(amountValue) &&
+    amountValue >= 1 &&
+    /^\d+(\.\d{1,2})?$/.test(amount.trim());
+
+  const walletBalance = Number(wallet?.availableBalance || 0);
 
   const walletAmount = walletEnabled
-    ? Math.min(
-        wallet?.availableBalance || 0,
-        Number.isFinite(amountValue) ? amountValue : 0,
-      )
+    ? Math.min(walletBalance, validAmount ? amountValue : 0)
     : 0;
 
+  // Load customer wallet balance.
   useEffect(() => {
-    if (!visible || !token || !customerId) return;
+    if (!visible) return;
 
     let active = true;
-    setWalletLoading(true);
+
+    setAmount('');
+    setWalletEnabled(false);
+    setPreview(null);
     setError('');
+    setCheckoutScript(null);
+
+    if (!token || !customerId) return;
+
+    setWalletLoading(true);
 
     getCustomerCashWallet(customerId, token)
       .then(data => {
         if (active) setWallet(data);
       })
-      .catch(e => {
+      .catch((e: any) => {
         if (active) {
-          setError(e.message || 'Could not load Cash Wallet.');
+          setError(e?.message || 'Could not load Cash Wallet.');
         }
       })
       .finally(() => {
@@ -112,9 +129,9 @@ export default function CommissionPaymentModal({
     };
   }, [visible, token, customerId]);
 
+  // Get payment preview from API.
   useEffect(() => {
     const id = ++requestId.current;
-
     setPreview(null);
 
     if (
@@ -122,9 +139,7 @@ export default function CommissionPaymentModal({
       !token ||
       !customerId ||
       !merchantId ||
-      !Number.isFinite(amountValue) ||
-      amountValue < 1 ||
-      !/^\d+(\.\d{1,2})?$/.test(amount.trim())
+      !validAmount
     ) {
       return;
     }
@@ -140,11 +155,14 @@ export default function CommissionPaymentModal({
         token,
       )
         .then(data => {
-          if (requestId.current === id) setPreview(data);
-        })
-        .catch(e => {
           if (requestId.current === id) {
-            setError(e.message || 'Could not calculate payment.');
+            setPreview(data);
+            setError('');
+          }
+        })
+        .catch((e: any) => {
+          if (requestId.current === id) {
+            setError(e?.message || 'Could not calculate payment.');
           }
         });
     }, 350);
@@ -152,97 +170,150 @@ export default function CommissionPaymentModal({
     return () => clearTimeout(timer);
   }, [
     visible,
-    walletEnabled,
     token,
     customerId,
     merchantId,
-    amountValue,
     amount,
+    amountValue,
     walletAmount,
+    walletEnabled,
   ]);
 
+  // Paytm payment.
   const pay = async () => {
     if (!token || !customerId || !merchantId) {
-      setError('Customer or merchant details are missing. Please sign in again.');
+      setError(
+        'Customer or merchant details are missing. Please sign in again.',
+      );
       return;
     }
 
-    if (
-      !Number.isFinite(amountValue) ||
-      amountValue < 1 ||
-      !/^\d+(\.\d{1,2})?$/.test(amount.trim())
-    ) {
-      setError('Enter a bill amount of at least ₹1 (up to two decimal places).');
+    if (!validAmount) {
+      setError('Enter a valid bill amount of at least ₹1.');
       return;
     }
 
-    if (walletAmount < 0 || walletAmount > amountValue) {
-      setError('Wallet amount is invalid.');
+    if (!preview) {
+      setError('Please wait until the payment preview is ready.');
       return;
     }
 
     if (walletEnabled && !wallet) {
-      setError('Cash Wallet details are not loaded yet.');
+      setError('Cash Wallet details are not loaded.');
       return;
     }
 
     setBusy(true);
     setError('');
-    
 
     try {
-      const payableAmount = preview?.upiAmountToPay ?? amountValue;
-      const orderId = createPaytmOrderId(Number(merchantId));
-      const initiation = await initiatePaytmPayment(orderId, customerId, payableAmount);
-      const mid = initiation.mid || getPaytmMid();
+      const payableAmount = Number(preview.upiAmountToPay);
 
-      if (!mid) {
-        throw new Error('Paytm MID is not configured. Set EXPO_PUBLIC_PAYTM_MID.');
+      if (!Number.isFinite(payableAmount) || payableAmount <= 0) {
+        throw new Error('Invalid payable amount.');
       }
 
-      const result = Platform.OS === 'web'
-        ? await invokePaytmJsCheckout(mid, orderId, initiation.txnToken, payableAmount)
-        : await new Promise<PaytmJsCheckoutResult>((resolve, reject) => {
+      const orderId = createPaytmOrderId(Number(merchantId));
+
+      // Initiate API: get Paytm transaction token.
+      const initiation = await initiatePaytmPayment(
+        orderId,
+        customerId,
+        payableAmount,
+      );
+
+      if (!initiation.txnToken || !initiation.mid) {
+        throw new Error('Paytm transaction token or MID is missing.');
+      }
+
+      let result: PaytmCheckoutResult;
+
+      // Open Paytm CheckoutJS.
+      if (Platform.OS === 'web') {
+        result = await invokePaytmJsCheckout(
+          initiation.mid,
+          orderId,
+          initiation.txnToken,
+          payableAmount,
+        );
+      } else {
+        result = await new Promise<PaytmCheckoutResult>(
+          (resolve, reject) => {
             checkoutResolve.current = resolve;
             checkoutReject.current = reject;
-            setCheckoutScript(
-              createPaytmJsCheckoutScript(mid, orderId, initiation.txnToken, payableAmount),
-            );
-          });
+            injected.current = false;
 
-      if (result?.STATUS !== 'TXN_SUCCESS' || (result?.ORDERID && result.ORDERID !== orderId)) {
-        throw new Error(result?.RESPMSG || 'Paytm payment was not successful.');
+            setCheckoutScript(
+              createPaytmJsCheckoutScript(
+                initiation.mid,
+                orderId,
+                initiation.txnToken,
+                payableAmount,
+              ),
+            );
+          },
+        );
       }
 
-      onSuccess(amountValue, preview?.customerCashbackAmount || 0, 'Paytm');
-      Alert.alert('Payment successful', 'Your Paytm payment was verified successfully.');
-      onClose();
+      if (
+        result?.STATUS !== 'TXN_SUCCESS' ||
+        (result?.ORDERID && result.ORDERID !== orderId)
+      ) {
+        throw new Error(
+          result?.RESPMSG || 'Paytm payment was not successful.',
+        );
+      }
 
+      // Backend verification is still required for final confirmation.
+      onSuccess(
+        amountValue,
+        preview.customerCashbackAmount || 0,
+        'Paytm',
+      );
+
+      Alert.alert(
+        'Payment submitted',
+        'Paytm returned a successful transaction response. Final confirmation depends on backend verification.',
+      );
+
+      setCheckoutScript(null);
+      onClose();
     } catch (e: any) {
-      const message = e?.message || 'Unable to start payment.';
+      const message = e?.message || 'Unable to start Paytm payment.';
       setError(message);
-      Alert.alert('Payment failed', message);
+      Alert.alert('Paytm Payment', message);
     } finally {
       setBusy(false);
     }
   };
 
+  // Handle Paytm WebView response.
   const handleCheckoutMessage = (message: string) => {
     try {
-      const payload = JSON.parse(message) as { type?: string; data?: unknown };
+      const payload = JSON.parse(message);
+
       if (payload.type === 'transactionStatus') {
-        checkoutResolve.current?.((payload.data || {}) as PaytmJsCheckoutResult);
+        checkoutResolve.current?.(
+          (payload.data || {}) as PaytmCheckoutResult,
+        );
+
         checkoutResolve.current = null;
         checkoutReject.current = null;
         setCheckoutScript(null);
       } else if (payload.type === 'error') {
-        checkoutReject.current?.(new Error(String(payload.data || 'Paytm Checkout failed.')));
+        checkoutReject.current?.(
+          new Error(String(payload.data || 'Paytm Checkout failed.')),
+        );
+
         checkoutResolve.current = null;
         checkoutReject.current = null;
         setCheckoutScript(null);
       }
     } catch {
-      checkoutReject.current?.(new Error('Invalid response from Paytm Checkout.'));
+      checkoutReject.current?.(
+        new Error('Invalid response from Paytm Checkout.'),
+      );
+
       checkoutResolve.current = null;
       checkoutReject.current = null;
       setCheckoutScript(null);
@@ -256,6 +327,12 @@ export default function CommissionPaymentModal({
     setCheckoutScript(null);
   };
 
+  const totalBill = preview
+    ? Number(preview.totalBillAmount)
+    : validAmount
+      ? amountValue
+      : 0;
+
   return (
     <Modal
       visible={visible}
@@ -265,28 +342,118 @@ export default function CommissionPaymentModal({
     >
       <View style={styles.backdrop}>
         <View style={styles.card}>
-          <View style={styles.header}>
-            <Text style={styles.headerTitle}>INtown</Text>
+          {/* TITLE */}
+          <View style={styles.titleRow}>
+            <Text style={styles.title}>Pay with Paytm</Text>
 
             <TouchableOpacity
               onPress={onClose}
-              accessibilityLabel="Close"
               disabled={busy}
+              accessibilityLabel="Close"
             >
-              <Ionicons name="close" size={25} color="#64748B" />
+              <Ionicons name="close" size={24} color="#64748B" />
             </TouchableOpacity>
           </View>
 
-          <View style={styles.orderCard}>
-            <Text style={styles.orderLabel}>ORDER DETAILS</Text>
-            <Text style={styles.merchant}>
-              {merchantName || 'INtown Bill Payment'}
+          {/* FIRST: CASH WALLET */}
+          <TouchableOpacity
+            style={styles.walletRow}
+            onPress={() => {
+              setWalletEnabled(value => !value);
+              setError('');
+            }}
+            disabled={walletLoading || !wallet || busy}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: walletEnabled }}
+          >
+            <View style={styles.walletLeft}>
+              <Ionicons
+                name={walletEnabled ? 'checkbox' : 'square-outline'}
+                size={23}
+                color="#F58220"
+              />
+
+              <Text style={styles.walletTitle}>Use Cash Wallet</Text>
+            </View>
+
+            <Text style={styles.walletBalance}>
+              {walletLoading ? 'Loading...' : money(walletBalance)}
             </Text>
-            <Text style={styles.orderAmount}>
-              {money(Number.isFinite(amountValue) ? amountValue : 0)}
-            </Text>
+          </TouchableOpacity>
+
+          {/* SECOND: ENTER AMOUNT */}
+          <View style={styles.inputSection}>
+            <Text style={styles.label}>Enter amount</Text>
+
+            <View style={styles.amountInput}>
+              <Text style={styles.rupee}>₹</Text>
+
+              <TextInput
+                value={amount}
+                onChangeText={value => {
+                  setAmount(value);
+                  setError('');
+                }}
+                keyboardType="decimal-pad"
+                placeholder="Enter bill amount"
+                placeholderTextColor="#A0A0A0"
+                style={styles.input}
+                accessibilityLabel="Bill amount"
+                editable={!busy}
+              />
+            </View>
           </View>
 
+          {/* THIRD: WALLET BALANCE AND TOTAL BILL */}
+          <View style={styles.summary}>
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Wallet balance</Text>
+
+              <Text style={styles.summaryValue}>
+                {money(walletBalance)}
+              </Text>
+            </View>
+
+            <View style={styles.summaryDivider} />
+
+            <View style={styles.summaryRow}>
+              <Text style={styles.totalLabel}>Total bill</Text>
+
+              <Text style={styles.totalValue}>
+                {money(totalBill)}
+              </Text>
+            </View>
+          </View>
+
+          {!!error && <Text style={styles.error}>{error}</Text>}
+
+          {/* FOURTH: PAY BILL */}
+          <TouchableOpacity
+            onPress={() => void pay()}
+            disabled={
+              busy ||
+              walletLoading ||
+              !validAmount ||
+              !preview
+            }
+            style={[
+              styles.button,
+              (busy ||
+                walletLoading ||
+                !validAmount ||
+                !preview) &&
+                styles.disabled,
+            ]}
+            testID="pay-bill-button"
+          >
+            {busy ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={styles.buttonText}>Pay Bill</Text>
+            )}
+          </TouchableOpacity>
+
+          {/* PAYTM CHECKOUT WEBVIEW */}
           {checkoutScript && Platform.OS !== 'web' && (
             <View style={styles.checkoutWebView}>
               <WebView
@@ -299,250 +466,34 @@ export default function CommissionPaymentModal({
                 sharedCookiesEnabled
                 allowsInlineMediaPlayback
                 mixedContentMode="always"
-                onMessage={event => handleCheckoutMessage(event.nativeEvent.data)}
-                onLoadEnd={() => checkoutWebViewRef.current?.injectJavaScript(checkoutScript)}
-                onError={event => handleCheckoutError(event.nativeEvent.description || 'Unable to load Paytm Checkout.')}
-                onHttpError={event => handleCheckoutError(`Paytm Checkout failed to load (${event.nativeEvent.statusCode}).`)}
-              />
-            </View>
-          )}
-
-          <TouchableOpacity
-            style={styles.walletRow}
-            onPress={() => {
-              setWalletEnabled(value => !value);
-              setError('');
-            }}
-            disabled={walletLoading || !wallet || busy}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: walletEnabled }}
-            testID="wallet-checkbox"
-          >
-            <Ionicons
-              name={
-                walletEnabled ? 'checkbox' : 'square-outline'
-              }
-              size={23}
-              color="#F07800"
-            />
-
-            <View style={{ flex: 1 }}>
-              <Text style={styles.walletTitle}>Use Cash Wallet</Text>
-
-              <Text style={styles.hint}>
-                {walletLoading
-                  ? 'Loading wallet balance...'
-                  : wallet
-                    ? `Available ${money(wallet.availableBalance)}${
-                        wallet.lockedBalance > 0
-                          ? ` \u00B7 ${money(wallet.lockedBalance)} held`
-                          : ''
-                      }`
-                    : 'Wallet details unavailable'}
-              </Text>
-            </View>
-          </TouchableOpacity>
-
-          <Text style={styles.label}>Bill amount</Text>
-
-          <View style={styles.amountInput}>
-            <Text style={styles.rupee}>{'\u20B9'}</Text>
-            <TextInput
-              value={amount}
-              onChangeText={value => {
-                setAmount(value);
-                setError('');
-              }}
-              keyboardType="decimal-pad"
-              placeholder="0.00"
-              style={styles.input}
-              accessibilityLabel="Bill amount"
-              editable={!busy}
-            />
-          </View>
-
-          {preview && (
-            <View style={styles.breakdown}>
-              <Row
-                label="Pay through UPI"
-                value={money(preview.upiAmountToPay)}
-                strong
-              />
-
-              <Row
-                label="Cash Wallet"
-                value={`\u2212${money(preview.walletAmountUsed)}`}
-              />
-
-              <Row
-                label="Bill total"
-                value={money(preview.totalBillAmount)}
-              />
-
-              <Row
-                label="Merchant discount"
-                value={`\u2212${money(preview.merchantDiscountAmount)}`}
-              />
-
-              <Row
-                label="Merchant payable"
-                value={money(preview.merchantPayableAmount)}
-              />
-
-              <Row
-                label="Instant cashback after confirmation"
-                value={`+${money(preview.customerCashbackAmount)}`}
-                positive
-              />
-            </View>
-          )}
-
-          {false && (
-            <View style={styles.waiting}>
-              <ActivityIndicator color="#F07800" />
-
-              <Text style={styles.hint}>
-                Waiting for bank confirmation
-                {expiresAt
-                  ? ` \u00B7 expires ${new Date(expiresAt).toLocaleTimeString()}`
-                  : ''}
-                . Return here after paying.
-              </Text>
-            </View>
-          )}
-
-          {false && upiFallback && qrRows.length > 0 && (
-            <View style={styles.qrPanel}>
-              <Text style={styles.qrTitle}>
-                Scan to pay {money(amountValue - walletAmount)}
-              </Text>
-
-              <View style={styles.qrFrame}>
-                <View style={styles.qrGrid}>
-                  {qrRows.map((row, rowIndex) =>
-                    row.map((dark, colIndex) => (
-                      <View
-                        key={`${rowIndex}-${colIndex}`}
-                        style={[
-                          styles.qrCell,
-                          {
-                            width: qrCellSize,
-                            height: qrCellSize,
-                          },
-                          dark && styles.qrDarkCell,
-                        ]}
-                      />
-                    )),
-                  )}
-                </View>
-              </View>
-
-              <Text style={styles.hint}>
-                Reference: {upiFallback.reference}
-              </Text>
-
-              <TouchableOpacity
-                onPress={() =>
-                  void Promise.resolve(upiFallback.url)
+                onMessage={event =>
+                  handleCheckoutMessage(event.nativeEvent.data)
                 }
-                style={styles.copyButton}
-              >
-                <Ionicons
-                  name="copy-outline"
-                  size={16}
-                  color="#A94800"
-                />
-                <Text style={styles.copyText}>
-                  Copy UPI payment link
-                </Text>
-              </TouchableOpacity>
+                onLoadEnd={() => {
+                  if (!injected.current && checkoutScript) {
+                    injected.current = true;
+                    checkoutWebViewRef.current?.injectJavaScript(
+                      checkoutScript,
+                    );
+                  }
+                }}
+                onError={event =>
+                  handleCheckoutError(
+                    event.nativeEvent.description ||
+                      'Unable to load Paytm Checkout.',
+                  )
+                }
+                onHttpError={event =>
+                  handleCheckoutError(
+                    `Paytm Checkout failed to load (${event.nativeEvent.statusCode}).`,
+                  )
+                }
+              />
             </View>
           )}
-
-          <TouchableOpacity
-            onPress={() => void pay()}
-            disabled={
-              busy ||
-              walletLoading ||
-              !Number.isFinite(amountValue) ||
-              amountValue < 1 ||
-              (walletEnabled && !preview)
-            }
-            style={[
-              styles.button,
-              styles.upiPayButton,
-              (busy ||
-                walletLoading ||
-                !Number.isFinite(amountValue) ||
-                amountValue < 1 ||
-                (walletEnabled && !preview)) &&
-                styles.disabled,
-            ]}
-            testID="pay-bill-button"
-          >
-            {busy ? (
-              <ActivityIndicator color="#FFF" />
-            ) : (
-              <Text style={styles.buttonText}>
-                {false && waiting
-                  ? 'Checking payment\u2026'
-                  : walletEnabled && preview
-                    ? `Pay ${money(preview.upiAmountToPay)} by UPI + Wallet`
-                    : `Pay ${money(amountValue)} with UPI`}
-              </Text>
-            )}
-          </TouchableOpacity>
-
-          <Text style={styles.disclaimer}>
-            Payment is confirmed after successful bank verification.
-            Please do not retry while payment is processing.
-          </Text>
         </View>
       </View>
     </Modal>
-  );
-}
-
-function Row({
-  label,
-  value,
-  strong,
-  positive,
-}: {
-  label: string;
-  value: string;
-  strong?: boolean;
-  positive?: boolean;
-}) {
-  if (
-    label === 'Merchant discount' ||
-    label === 'Merchant payable' ||
-    label === 'Instant cashback after confirmation'
-  ) {
-    return null;
-  }
-
-  return (
-    <View style={styles.row}>
-      <Text
-        style={[
-          styles.rowLabel,
-          strong && styles.strong,
-        ]}
-      >
-        {label}
-      </Text>
-
-      <Text
-        style={[
-          styles.rowValue,
-          strong && styles.strong,
-          positive && styles.positive,
-        ]}
-      >
-        {value}
-      </Text>
-    </View>
   );
 }
 
@@ -550,197 +501,165 @@ const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: '#0008',
+    backgroundColor: 'rgba(0,0,0,0.45)',
   },
+
   card: {
-    backgroundColor: '#FFF',
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     padding: 22,
-    paddingBottom: Platform.OS === 'ios' ? 36 : 22,
-    gap: 12,
+    paddingBottom: Platform.OS === 'ios' ? 36 : 24,
+    gap: 20,
   },
-  header: {
+
+  titleRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  headerTitle: {
-    fontSize: 25,
-    fontWeight: '900',
-    color: '#F07800',
-  },
-  orderCard: {
-    backgroundColor: '#F8FFFE',
-    borderRadius: 14,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: '#DDF4F0',
-  },
-  orderLabel: {
-    color: '#49C8B5',
-    fontSize: 11,
+
+  title: {
+    fontSize: 21,
     fontWeight: '800',
-    letterSpacing: 0.7,
+    color: '#222222',
   },
-  orderAmount: {
-    color: '#111827',
-    fontSize: 29,
-    fontWeight: '800',
-    marginTop: 8,
-  },
-  merchant: {
-    color: '#64748B',
-    fontSize: 13,
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#475569',
-    marginTop: 6,
-  },
-  amountInput: {
-    height: 52,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#DCE3EC',
-    borderRadius: 11,
-    paddingHorizontal: 13,
-  },
-  rupee: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#14223B',
-  },
-  input: {
-    flex: 1,
-    paddingHorizontal: 8,
-    fontSize: 18,
-    color: '#14223B',
-  },
+
   walletRow: {
     flexDirection: 'row',
-    gap: 10,
     alignItems: 'center',
-    paddingVertical: 5,
+    justifyContent: 'space-between',
+    backgroundColor: '#FFF8F1',
+    borderWidth: 1,
+    borderColor: '#FFE2C7',
+    borderRadius: 13,
+    padding: 15,
   },
+
+  walletLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+
   walletTitle: {
+    fontSize: 15,
     fontWeight: '700',
-    color: '#14223B',
+    color: '#292929',
   },
-  hint: {
-    color: '#64748B',
-    fontSize: 12,
-    lineHeight: 18,
+
+  walletBalance: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#F58220',
   },
-  breakdown: {
-    backgroundColor: '#F8FAFC',
-    borderRadius: 12,
-    padding: 13,
+
+  inputSection: {
     gap: 9,
   },
-  row: {
+
+  label: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#444444',
+  },
+
+  amountInput: {
+    height: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E5E5E5',
+    borderRadius: 12,
+    paddingHorizontal: 15,
+    backgroundColor: '#FFFFFF',
+  },
+
+  rupee: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#F58220',
+  },
+
+  input: {
+    flex: 1,
+    paddingHorizontal: 10,
+    fontSize: 17,
+    color: '#222222',
+  },
+
+  summary: {
+    backgroundColor: '#FFF8F1',
+    borderRadius: 14,
+    padding: 16,
+    gap: 13,
+    borderWidth: 1,
+    borderColor: '#FFE7D3',
+  },
+
+  summaryRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    gap: 12,
-  },
-  rowLabel: {
-    color: '#64748B',
-    fontSize: 12,
-    flex: 1,
-  },
-  rowValue: {
-    color: '#334155',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  strong: {
-    color: '#14223B',
-    fontWeight: '800',
-  },
-  positive: {
-    color: '#00896C',
-  },
-  waiting: {
-    flexDirection: 'row',
-    gap: 10,
     alignItems: 'center',
   },
+
+  summaryLabel: {
+    fontSize: 14,
+    color: '#666666',
+    fontWeight: '500',
+  },
+
+  summaryValue: {
+    fontSize: 15,
+    color: '#333333',
+    fontWeight: '700',
+  },
+
+  summaryDivider: {
+    height: 1,
+    backgroundColor: '#F0DCCB',
+  },
+
+  totalLabel: {
+    fontSize: 16,
+    color: '#222222',
+    fontWeight: '800',
+  },
+
+  totalValue: {
+    fontSize: 20,
+    color: '#F58220',
+    fontWeight: '900',
+  },
+
   error: {
     color: '#B42318',
     fontSize: 12,
   },
+
   button: {
-    minHeight: 50,
+    minHeight: 52,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F07800',
-    borderRadius: 12,
+    backgroundColor: '#F58220',
+    borderRadius: 13,
     marginTop: 2,
   },
-  upiPayButton: {
-    backgroundColor: '#25BDEB',
-  },
+
   disabled: {
-    opacity: 0.55,
+    opacity: 0.5,
   },
+
   buttonText: {
-    color: '#FFF',
-    fontSize: 15,
+    color: '#FFFFFF',
+    fontSize: 16,
     fontWeight: '800',
   },
-  disclaimer: {
-    fontSize: 10,
-    color: '#64748B',
-    lineHeight: 15,
-    textAlign: 'center',
-  },
-  qrPanel: {
-    alignItems: 'center',
-    gap: 8,
-    padding: 10,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 12,
-  },
-  qrTitle: {
-    color: '#14223B',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  qrFrame: {
-    padding: 8,
-    backgroundColor: '#FFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  qrGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    width: 180,
-    height: 180,
-  },
-  qrCell: {
-    backgroundColor: '#FFF',
-  },
-  qrDarkCell: {
-    backgroundColor: '#111827',
-  },
+
   checkoutWebView: {
     height: 520,
     width: '100%',
     overflow: 'hidden',
     borderRadius: 12,
-  },
-  copyButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 5,
-  },
-  copyText: {
-    color: '#A94800',
-    fontSize: 12,
-    fontWeight: '700',
   },
 });
