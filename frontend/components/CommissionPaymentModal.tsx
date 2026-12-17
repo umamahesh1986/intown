@@ -1,15 +1,19 @@
-
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Animated,
+  Easing,
+  Image,
   Modal,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
@@ -24,11 +28,12 @@ import {
   createPaytmJsCheckoutScript,
   createPaytmOrderId,
   getPaytmCheckoutHost,
+  getPaytmMid,
   initiatePaytmPayment,
   invokePaytmJsCheckout,
 } from '../utils/paytmPayment';
 
-type PaytmCheckoutResult = {
+type PaytmJsCheckoutResult = {
   STATUS?: string;
   ORDERID?: string;
   RESPMSG?: string;
@@ -58,66 +63,77 @@ export default function CommissionPaymentModal({
   customerId,
 }: Props) {
   const { token } = useAuthStore();
+  const { width } = useWindowDimensions();
+  const compact = width < 380;
 
   const [amount, setAmount] = useState('');
   const [walletEnabled, setWalletEnabled] = useState(false);
+  const [walletAmountInput, setWalletAmountInput] = useState('');
   const [wallet, setWallet] = useState<CustomerCashWallet | null>(null);
   const [walletLoading, setWalletLoading] = useState(false);
   const [preview, setPreview] =
     useState<DirectBillPaymentPreview | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [checkoutScript, setCheckoutScript] = useState<string | null>(null);
+  const [checkoutScript, setCheckoutScript] =
+    useState<string | null>(null);
 
-  const checkoutResolve = useRef<
-    ((result: PaytmCheckoutResult) => void) | null
-  >(null);
+  const walletAnimation = useRef(new Animated.Value(0)).current;
 
-  const checkoutReject = useRef<
-    ((error: Error) => void) | null
-  >(null);
-
+  const checkoutResolve =
+    useRef<((result: PaytmJsCheckoutResult) => void) | null>(null);
+  const checkoutReject =
+    useRef<((error: Error) => void) | null>(null);
   const checkoutWebViewRef = useRef<WebView>(null);
   const requestId = useRef(0);
-  const injected = useRef(false);
 
   const amountValue = Number(amount.replace(/,/g, ''));
+  const enteredWalletAmount = Number(walletAmountInput || 0);
 
   const validAmount =
-    amount.trim() !== '' &&
     Number.isFinite(amountValue) &&
     amountValue >= 1 &&
     /^\d+(\.\d{1,2})?$/.test(amount.trim());
 
-  const walletBalance = Number(wallet?.availableBalance || 0);
+  const validWalletAmount =
+    Number.isFinite(enteredWalletAmount) &&
+    enteredWalletAmount >= 0 &&
+    enteredWalletAmount <= (wallet?.availableBalance || 0) &&
+    enteredWalletAmount <=
+      (Number.isFinite(amountValue) ? amountValue : 0);
 
-  const walletAmount = walletEnabled
-    ? Math.min(walletBalance, validAmount ? amountValue : 0)
-    : 0;
+  const walletAmount = walletEnabled ? enteredWalletAmount : 0;
 
-  // Load customer wallet balance.
+  const maxWalletAmount = Math.min(
+    wallet?.availableBalance || 0,
+    Number.isFinite(amountValue) ? amountValue : 0,
+  );
+
+  // Increased height to prevent the maximum amount hint from being clipped.
+  const walletHeight = walletAnimation.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, compact ? 270 : 265],
+  });
+
+  const walletOpacity = walletAnimation.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 1],
+  });
+
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || !token || !customerId) return;
 
     let active = true;
-
-    setAmount('');
-    setWalletEnabled(false);
-    setPreview(null);
-    setError('');
-    setCheckoutScript(null);
-
-    if (!token || !customerId) return;
-
     setWalletLoading(true);
+    setError('');
 
     getCustomerCashWallet(customerId, token)
       .then(data => {
         if (active) setWallet(data);
       })
-      .catch((e: any) => {
+      .catch(e => {
         if (active) {
-          setError(e?.message || 'Could not load Cash Wallet.');
+          setError(e.message || 'Could not load Cashback Wallet.');
         }
       })
       .finally(() => {
@@ -129,7 +145,6 @@ export default function CommissionPaymentModal({
     };
   }, [visible, token, customerId]);
 
-  // Get payment preview from API.
   useEffect(() => {
     const id = ++requestId.current;
     setPreview(null);
@@ -139,7 +154,8 @@ export default function CommissionPaymentModal({
       !token ||
       !customerId ||
       !merchantId ||
-      !validAmount
+      !validAmount ||
+      (walletEnabled && !validWalletAmount)
     ) {
       return;
     }
@@ -157,12 +173,11 @@ export default function CommissionPaymentModal({
         .then(data => {
           if (requestId.current === id) {
             setPreview(data);
-            setError('');
           }
         })
-        .catch((e: any) => {
+        .catch(e => {
           if (requestId.current === id) {
-            setError(e?.message || 'Could not calculate payment.');
+            setError(e.message || 'Could not calculate payment.');
           }
         });
     }, 350);
@@ -175,11 +190,30 @@ export default function CommissionPaymentModal({
     merchantId,
     amount,
     amountValue,
-    walletAmount,
+    validAmount,
     walletEnabled,
+    walletAmount,
+    validWalletAmount,
   ]);
 
-  // Paytm payment.
+  const handleWalletToggle = () => {
+    const nextValue = !walletEnabled;
+
+    setWalletEnabled(nextValue);
+    setError('');
+
+    Animated.timing(walletAnimation, {
+      toValue: nextValue ? 1 : 0,
+      duration: 350,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+
+    if (!nextValue) {
+      setWalletAmountInput('');
+    }
+  };
+
   const pay = async () => {
     if (!token || !customerId || !merchantId) {
       setError(
@@ -189,17 +223,22 @@ export default function CommissionPaymentModal({
     }
 
     if (!validAmount) {
-      setError('Enter a valid bill amount of at least ₹1.');
+      setError('Enter a valid bill amount.');
       return;
     }
 
-    if (!preview) {
-      setError('Please wait until the payment preview is ready.');
+    if (walletEnabled && !validWalletAmount) {
+      setError('Enter a valid Cashback Wallet amount.');
       return;
     }
 
     if (walletEnabled && !wallet) {
-      setError('Cash Wallet details are not loaded.');
+      setError('Cashback Wallet details are not loaded yet.');
+      return;
+    }
+
+    if (!preview) {
+      setError('Please wait while payment details are calculated.');
       return;
     }
 
@@ -207,53 +246,46 @@ export default function CommissionPaymentModal({
     setError('');
 
     try {
-      const payableAmount = Number(preview.upiAmountToPay);
-
-      if (!Number.isFinite(payableAmount) || payableAmount <= 0) {
-        throw new Error('Invalid payable amount.');
-      }
-
+      const payableAmount = preview.upiAmountToPay;
       const orderId = createPaytmOrderId(Number(merchantId));
 
-      // Initiate API: get Paytm transaction token.
       const initiation = await initiatePaytmPayment(
         orderId,
         customerId,
         payableAmount,
       );
 
-      if (!initiation.txnToken || !initiation.mid) {
-        throw new Error('Paytm transaction token or MID is missing.');
+      const mid = initiation.mid || getPaytmMid();
+
+      if (!mid) {
+        throw new Error(
+          'Paytm MID is not configured. Set EXPO_PUBLIC_PAYTM_MID.',
+        );
       }
 
-      let result: PaytmCheckoutResult;
+      const result =
+        Platform.OS === 'web'
+          ? await invokePaytmJsCheckout(
+              mid,
+              orderId,
+              initiation.txnToken,
+              payableAmount,
+            )
+          : await new Promise<PaytmJsCheckoutResult>(
+              (resolve, reject) => {
+                checkoutResolve.current = resolve;
+                checkoutReject.current = reject;
 
-      // Open Paytm CheckoutJS.
-      if (Platform.OS === 'web') {
-        result = await invokePaytmJsCheckout(
-          initiation.mid,
-          orderId,
-          initiation.txnToken,
-          payableAmount,
-        );
-      } else {
-        result = await new Promise<PaytmCheckoutResult>(
-          (resolve, reject) => {
-            checkoutResolve.current = resolve;
-            checkoutReject.current = reject;
-            injected.current = false;
-
-            setCheckoutScript(
-              createPaytmJsCheckoutScript(
-                initiation.mid,
-                orderId,
-                initiation.txnToken,
-                payableAmount,
-              ),
+                setCheckoutScript(
+                  createPaytmJsCheckoutScript(
+                    mid,
+                    orderId,
+                    initiation.txnToken,
+                    payableAmount,
+                  ),
+                );
+              },
             );
-          },
-        );
-      }
 
       if (
         result?.STATUS !== 'TXN_SUCCESS' ||
@@ -264,7 +296,6 @@ export default function CommissionPaymentModal({
         );
       }
 
-      // Backend verification is still required for final confirmation.
       onSuccess(
         amountValue,
         preview.customerCashbackAmount || 0,
@@ -272,31 +303,31 @@ export default function CommissionPaymentModal({
       );
 
       Alert.alert(
-        'Payment submitted',
-        'Paytm returned a successful transaction response. Final confirmation depends on backend verification.',
+        'Payment status received',
+        'Paytm returned a successful checkout status. Ensure the backend verifies the transaction before marking the bill paid or crediting cashback.',
       );
 
-      setCheckoutScript(null);
       onClose();
     } catch (e: any) {
-      const message = e?.message || 'Unable to start Paytm payment.';
+      const message = e?.message || 'Unable to start payment.';
       setError(message);
-      Alert.alert('Paytm Payment', message);
+      Alert.alert('Payment failed', message);
     } finally {
       setBusy(false);
     }
   };
 
-  // Handle Paytm WebView response.
   const handleCheckoutMessage = (message: string) => {
     try {
-      const payload = JSON.parse(message);
+      const payload = JSON.parse(message) as {
+        type?: string;
+        data?: unknown;
+      };
 
       if (payload.type === 'transactionStatus') {
         checkoutResolve.current?.(
-          (payload.data || {}) as PaytmCheckoutResult,
+          (payload.data || {}) as PaytmJsCheckoutResult,
         );
-
         checkoutResolve.current = null;
         checkoutReject.current = null;
         setCheckoutScript(null);
@@ -304,7 +335,6 @@ export default function CommissionPaymentModal({
         checkoutReject.current?.(
           new Error(String(payload.data || 'Paytm Checkout failed.')),
         );
-
         checkoutResolve.current = null;
         checkoutReject.current = null;
         setCheckoutScript(null);
@@ -313,7 +343,6 @@ export default function CommissionPaymentModal({
       checkoutReject.current?.(
         new Error('Invalid response from Paytm Checkout.'),
       );
-
       checkoutResolve.current = null;
       checkoutReject.current = null;
       setCheckoutScript(null);
@@ -327,170 +356,414 @@ export default function CommissionPaymentModal({
     setCheckoutScript(null);
   };
 
-  const totalBill = preview
-    ? Number(preview.totalBillAmount)
-    : validAmount
-      ? amountValue
-      : 0;
+  const displayedBill =
+    preview?.totalBillAmount ??
+    (Number.isFinite(amountValue) ? amountValue : 0);
+
+  const displayedCashback = preview?.walletAmountUsed || 0;
+
+  const canPay =
+    !busy &&
+    !walletLoading &&
+    validAmount &&
+    !!preview &&
+    (!walletEnabled || validWalletAmount);
 
   return (
     <Modal
       visible={visible}
       transparent
       animationType="slide"
+      statusBarTranslucent
       onRequestClose={onClose}
     >
       <View style={styles.backdrop}>
-        <View style={styles.card}>
-          {/* TITLE */}
-          <View style={styles.titleRow}>
-            <Text style={styles.title}>Pay with Paytm</Text>
+        <View style={[styles.modalCard, { maxWidth: 560 }]}>
+          <View style={styles.topHandle} />
 
-            <TouchableOpacity
-              onPress={onClose}
-              disabled={busy}
-              accessibilityLabel="Close"
-            >
-              <Ionicons name="close" size={24} color="#64748B" />
-            </TouchableOpacity>
-          </View>
-
-          {/* FIRST: CASH WALLET */}
-          <TouchableOpacity
-            style={styles.walletRow}
-            onPress={() => {
-              setWalletEnabled(value => !value);
-              setError('');
-            }}
-            disabled={walletLoading || !wallet || busy}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: walletEnabled }}
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.scrollContent}
           >
-            <View style={styles.walletLeft}>
-              <Ionicons
-                name={walletEnabled ? 'checkbox' : 'square-outline'}
-                size={23}
-                color="#F58220"
-              />
+            {/* HEADER */}
+            <View style={styles.header}>
+              <View style={styles.brandSection}>
+                <View style={styles.brandIcon}>
+                  <Ionicons name="storefront" size={23} color="#FFFFFF" />
+                </View>
 
-              <Text style={styles.walletTitle}>Use Cash Wallet</Text>
+                <View>
+                  <Text style={styles.headerTitle}>INtown</Text>
+                  <Text style={styles.headerSubtitle}>
+                    A smarter way to pay
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.secureBadge}>
+                <Ionicons
+                  name="shield-checkmark"
+                  size={13}
+                  color="#16845E"
+                />
+                <Text style={styles.secureBadgeText}>SECURE</Text>
+              </View>
+
+              <TouchableOpacity
+                onPress={onClose}
+                disabled={busy}
+                style={styles.closeButton}
+              >
+                <Ionicons name="close" size={21} color="#202020" />
+              </TouchableOpacity>
             </View>
 
-            <Text style={styles.walletBalance}>
-              {walletLoading ? 'Loading...' : money(walletBalance)}
-            </Text>
-          </TouchableOpacity>
+            {/* SHOP AND SAVE BANNER */}
+            <View style={styles.banner}>
+              <View style={styles.bannerTextContainer}>
+                <Text style={styles.bannerTitle}>Shop & Save</Text>
+                <Text style={styles.bannerSubtitle}>
+                  Use cashback and save on your bill
+                </Text>
+              </View>
 
-          {/* SECOND: ENTER AMOUNT */}
-          <View style={styles.inputSection}>
-            <Text style={styles.label}>Enter amount</Text>
-
-            <View style={styles.amountInput}>
-              <Text style={styles.rupee}>₹</Text>
-
-              <TextInput
-                value={amount}
-                onChangeText={value => {
-                  setAmount(value);
-                  setError('');
-                }}
-                keyboardType="decimal-pad"
-                placeholder="Enter bill amount"
-                placeholderTextColor="#A0A0A0"
-                style={styles.input}
-                accessibilityLabel="Bill amount"
-                editable={!busy}
+              <Image
+                source={require('../assets/images/basket.png')}
+                style={styles.bannerBasket}
+                resizeMode="contain"
               />
             </View>
-          </View>
 
-          {/* THIRD: WALLET BALANCE AND TOTAL BILL */}
-          <View style={styles.summary}>
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Wallet balance</Text>
+            {/* CASHBACK WALLET */}
+            <View style={styles.walletCard}>
+              <View style={styles.walletHeader}>
+                <View style={styles.walletIcon}>
+                  <Ionicons name="wallet" size={22} color="#FFFFFF" />
+                </View>
 
-              <Text style={styles.summaryValue}>
-                {money(walletBalance)}
-              </Text>
+                <View style={styles.walletTitleContainer}>
+                  <Text style={styles.walletTitle}>Cashback Wallet</Text>
+                  <Text style={styles.walletSubtitle}>
+                    Collect cashback and save on every bill
+                  </Text>
+                </View>
+
+                <TouchableOpacity
+                  onPress={handleWalletToggle}
+                  disabled={walletLoading || !wallet || busy}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: walletEnabled }}
+                  testID="wallet-checkbox"
+                  activeOpacity={0.8}
+                  style={[
+                    styles.checkboxButton,
+                    walletEnabled && styles.checkboxButtonActive,
+                  ]}
+                >
+                  {walletEnabled ? (
+                    <Ionicons
+                      name="checkmark"
+                      size={19}
+                      color="#FFFFFF"
+                    />
+                  ) : null}
+                </TouchableOpacity>
+              </View>
+
+              {walletLoading && (
+                <View style={styles.walletLoading}>
+                  <ActivityIndicator color="#FF8A24" size="small" />
+                  <Text style={styles.walletLoadingText}>
+                    Loading wallet balance...
+                  </Text>
+                </View>
+              )}
+
+              <Animated.View
+                pointerEvents={walletEnabled ? 'auto' : 'none'}
+                style={[
+                  styles.walletAnimated,
+                  {
+                    height: walletHeight,
+                    opacity: walletOpacity,
+                  },
+                ]}
+              >
+                <View style={styles.walletDetails}>
+                  {/* AVAILABLE BALANCE */}
+                  <View style={styles.balanceCard}>
+                    <View style={styles.balanceInfo}>
+                      <Text style={styles.balanceLabel}>
+                        AVAILABLE BALANCE
+                      </Text>
+
+                      <Text
+                        style={[
+                          styles.balanceValue,
+                          compact && styles.compactBalanceValue,
+                        ]}
+                      >
+                        {money(wallet?.availableBalance || 0)}
+                      </Text>
+                    </View>
+
+                    <Image
+                      source={require('../assets/images/coines.png')}
+                      style={styles.coinsImage}
+                      resizeMode="contain"
+                    />
+                  </View>
+
+                  {/* CASHBACK INPUT */}
+                  <View style={styles.walletInputHeading}>
+                    <Text style={styles.walletInputLabel}>
+                      Cashback amount to use
+                    </Text>
+
+                    <TouchableOpacity
+                      onPress={() => {
+                        setWalletAmountInput(
+                          maxWalletAmount > 0
+                            ? String(maxWalletAmount)
+                            : '',
+                        );
+                        setError('');
+                      }}
+                      disabled={!maxWalletAmount || busy}
+                    >
+                      <Text style={styles.useMaxText}>USE MAX</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <View style={styles.walletInput}>
+                    <Text style={styles.currency}>₹</Text>
+
+                    <TextInput
+                      value={walletAmountInput}
+                      onChangeText={value => {
+                        if (/^\d*\.?\d{0,2}$/.test(value)) {
+                          setWalletAmountInput(value);
+                          setError('');
+                        }
+                      }}
+                      keyboardType="decimal-pad"
+                      placeholder="0.00"
+                      placeholderTextColor="#9A9A9A"
+                      style={styles.inputText}
+                      editable={!busy}
+                      underlineColorAndroid="transparent"
+                      selectionColor="#EF781A"
+                    />
+                  </View>
+
+                  <Text style={styles.inputHint}>
+                    Maximum usable amount: {money(maxWalletAmount)}
+                  </Text>
+                </View>
+              </Animated.View>
             </View>
 
-            <View style={styles.summaryDivider} />
+            {/* TOTAL BILL */}
+            <View style={styles.billCard}>
+              <View style={styles.billImageWrap}>
+                <Image
+                  source={require('../assets/images/coines.png')}
+                  style={styles.billCoinsImage}
+                  resizeMode="contain"
+                />
+              </View>
 
-            <View style={styles.summaryRow}>
-              <Text style={styles.totalLabel}>Total bill</Text>
+              <View style={styles.billContent}>
+                <View style={styles.billHeading}>
+                  <Text style={styles.sectionTitle}>Total Bill</Text>
+                  <View style={styles.requiredBadge}>
+                    <Text style={styles.requiredText}>REQUIRED</Text>
+                  </View>
+                </View>
 
-              <Text style={styles.totalValue}>
-                {money(totalBill)}
-              </Text>
+                <View style={styles.billInput}>
+                  <Text style={styles.billCurrency}>₹</Text>
+
+                  <TextInput
+                    value={amount}
+                    onChangeText={value => {
+                      if (/^\d*\.?\d{0,2}$/.test(value)) {
+                        setAmount(value);
+                        setError('');
+                      }
+                    }}
+                    keyboardType="decimal-pad"
+                    placeholder="0.00"
+                    placeholderTextColor="#A0A0A0"
+                    style={styles.billInputText}
+                    editable={!busy}
+                    underlineColorAndroid="transparent"
+                    selectionColor="#EF781A"
+                  />
+                </View>
+              </View>
             </View>
-          </View>
 
-          {!!error && <Text style={styles.error}>{error}</Text>}
+            {/* PAYMENT SUMMARY */}
+            <View style={styles.summaryCard}>
+              <View style={styles.summaryHeading}>
+                <View style={styles.summaryIcon}>
+                  <Ionicons name="receipt" size={20} color="#EF781A" />
+                </View>
 
-          {/* FOURTH: PAY BILL */}
-          <TouchableOpacity
-            onPress={() => void pay()}
-            disabled={
-              busy ||
-              walletLoading ||
-              !validAmount ||
-              !preview
-            }
-            style={[
-              styles.button,
-              (busy ||
-                walletLoading ||
-                !validAmount ||
-                !preview) &&
-                styles.disabled,
-            ]}
-            testID="pay-bill-button"
-          >
-            {busy ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text style={styles.buttonText}>Pay Bill</Text>
+                <View style={styles.summaryTitleContainer}>
+                  <Text style={styles.summaryTitle}>
+                    Payment Summary
+                  </Text>
+                  <Text style={styles.summarySubtitle}>
+                    Review your payment details
+                  </Text>
+                </View>
+
+                <Image
+                  source={require('../assets/images/sumery-besket.png')}
+                  style={styles.summaryBasket}
+                  resizeMode="contain"
+                />
+              </View>
+
+              <View style={styles.summaryRows}>
+                <View style={styles.summaryRow}>
+                  <View style={styles.summaryLeft}>
+                    <View style={styles.summarySmallIcon}>
+                      <Ionicons
+                        name="wallet"
+                        size={16}
+                        color="#16845E"
+                      />
+                    </View>
+                    <Text style={styles.summaryLabel}>
+                      Cashback Used
+                    </Text>
+                  </View>
+
+                  <Text style={styles.cashbackValue}>
+                    − {money(displayedCashback)}
+                  </Text>
+                </View>
+
+                <View style={styles.summaryDivider} />
+
+                <View style={styles.summaryRow}>
+                  <View style={styles.summaryLeft}>
+                    <View style={styles.summarySmallIconOrange}>
+                      <Ionicons
+                        name="receipt"
+                        size={16}
+                        color="#EF781A"
+                      />
+                    </View>
+                    <Text style={styles.summaryLabel}>Total Bill</Text>
+                  </View>
+
+                  <Text style={styles.summaryValue}>
+                    {money(displayedBill)}
+                  </Text>
+                </View>
+              </View>
+            </View>
+
+            {/* ERROR */}
+            {!!error && (
+              <View style={styles.errorBox}>
+                <Ionicons
+                  name="alert-circle-outline"
+                  size={18}
+                  color="#C24136"
+                />
+                <Text style={styles.error}>{error}</Text>
+              </View>
             )}
-          </TouchableOpacity>
 
-          {/* PAYTM CHECKOUT WEBVIEW */}
-          {checkoutScript && Platform.OS !== 'web' && (
-            <View style={styles.checkoutWebView}>
-              <WebView
-                source={{ uri: getPaytmCheckoutHost() }}
-                ref={checkoutWebViewRef}
-                originWhitelist={['*']}
-                javaScriptEnabled
-                domStorageEnabled
-                thirdPartyCookiesEnabled
-                sharedCookiesEnabled
-                allowsInlineMediaPlayback
-                mixedContentMode="always"
-                onMessage={event =>
-                  handleCheckoutMessage(event.nativeEvent.data)
-                }
-                onLoadEnd={() => {
-                  if (!injected.current && checkoutScript) {
-                    injected.current = true;
+            {/* PAY BUTTON */}
+            <TouchableOpacity
+              onPress={() => void pay()}
+              disabled={!canPay}
+              activeOpacity={0.85}
+              style={[styles.payButton, !canPay && styles.disabled]}
+              testID="pay-bill-button"
+            >
+              {busy ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <>
+                  <View style={styles.payIcon}>
+                    <Ionicons
+                      name="lock-closed"
+                      size={17}
+                      color="#FFFFFF"
+                    />
+                  </View>
+
+                  <Text style={styles.payButtonText}>
+                    {preview
+                      ? `Pay ${money(preview.upiAmountToPay)}`
+                      : 'Continue to Payment'}
+                  </Text>
+
+                  <Ionicons
+                    name="arrow-forward"
+                    size={23}
+                    color="#FFFFFF"
+                  />
+                </>
+              )}
+            </TouchableOpacity>
+
+            {/* SECURE FOOTER */}
+            <View style={styles.secureNote}>
+              <Ionicons
+                name="shield-checkmark"
+                size={15}
+                color="#16845E"
+              />
+              <Text style={styles.disclaimer}>
+                Secure payment powered by Paytm
+              </Text>
+            </View>
+
+            {/* PAYTM CHECKOUT */}
+            {checkoutScript && Platform.OS !== 'web' && (
+              <View style={styles.checkoutWebView}>
+                <WebView
+                  source={{ uri: getPaytmCheckoutHost() }}
+                  ref={checkoutWebViewRef}
+                  originWhitelist={['*']}
+                  javaScriptEnabled
+                  domStorageEnabled
+                  thirdPartyCookiesEnabled
+                  sharedCookiesEnabled
+                  allowsInlineMediaPlayback
+                  mixedContentMode="always"
+                  onMessage={event =>
+                    handleCheckoutMessage(event.nativeEvent.data)
+                  }
+                  onLoadEnd={() =>
                     checkoutWebViewRef.current?.injectJavaScript(
                       checkoutScript,
-                    );
+                    )
                   }
-                }}
-                onError={event =>
-                  handleCheckoutError(
-                    event.nativeEvent.description ||
-                      'Unable to load Paytm Checkout.',
-                  )
-                }
-                onHttpError={event =>
-                  handleCheckoutError(
-                    `Paytm Checkout failed to load (${event.nativeEvent.statusCode}).`,
-                  )
-                }
-              />
-            </View>
-          )}
+                  onError={event =>
+                    handleCheckoutError(
+                      event.nativeEvent.description ||
+                        'Unable to load Paytm Checkout.',
+                    )
+                  }
+                  onHttpError={event =>
+                    handleCheckoutError(
+                      `Paytm Checkout failed to load (${event.nativeEvent.statusCode}).`,
+                    )
+                  }
+                />
+              </View>
+            )}
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -501,159 +774,590 @@ const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.68)',
   },
 
-  card: {
+  modalCard: {
+    width: '100%',
     backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 22,
-    paddingBottom: Platform.OS === 'ios' ? 36 : 24,
-    gap: 20,
+    borderTopLeftRadius: 29,
+    borderTopRightRadius: 29,
+    maxHeight: '95%',
+    paddingTop: 11,
+    paddingHorizontal: 17,
+    paddingBottom: Platform.OS === 'ios' ? 28 : 18,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: -8 },
+    shadowOpacity: 0.18,
+    shadowRadius: 24,
+    elevation: 25,
   },
 
-  titleRow: {
+  scrollContent: {
+    paddingBottom: 10,
+    gap: 15,
+  },
+
+  topHandle: {
+    width: 42,
+    height: 4,
+    borderRadius: 5,
+    backgroundColor: '#D7D7D7',
+    alignSelf: 'center',
+    marginBottom: 17,
+  },
+
+  header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
   },
 
-  title: {
+  brandSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+
+  brandIcon: {
+    width: 45,
+    height: 45,
+    borderRadius: 15,
+    backgroundColor: '#EF781A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  headerTitle: {
     fontSize: 21,
-    fontWeight: '800',
-    color: '#222222',
+    fontWeight: '900',
+    color: '#171717',
+    letterSpacing: -0.5,
   },
 
-  walletRow: {
+  headerSubtitle: {
+    fontSize: 10,
+    color: '#777777',
+    marginTop: 3,
+    fontWeight: '500',
+  },
+
+  secureBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#FFF8F1',
-    borderWidth: 1,
-    borderColor: '#FFE2C7',
-    borderRadius: 13,
-    padding: 15,
+    gap: 5,
+    backgroundColor: '#EAF6ED',
+    paddingHorizontal: 9,
+    paddingVertical: 7,
+    borderRadius: 20,
+    marginRight: 9,
   },
 
-  walletLeft: {
+  secureBadgeText: {
+    fontSize: 9,
+    fontWeight: '900',
+    color: '#16845E',
+    letterSpacing: 0.5,
+  },
+
+  closeButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: '#F1F1F1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  banner: {
+    minHeight: 115,
+    borderRadius: 19,
+    backgroundColor: '#FFF0E2',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 17,
+    paddingRight: 5,
+    overflow: 'hidden',
+  },
+
+  bannerTextContainer: {
+    flex: 1,
+    zIndex: 1,
+  },
+
+  bannerTitle: {
+    fontSize: 21,
+    fontWeight: '900',
+    color: '#E96F13',
+    letterSpacing: -0.6,
+  },
+
+  bannerSubtitle: {
+    fontSize: 10,
+    color: '#454545',
+    marginTop: 6,
+    lineHeight: 15,
+    maxWidth: 155,
+  },
+
+  bannerBasket: {
+    width: '48%',
+    height: 112,
+    marginLeft: -3,
+  },
+
+  walletCard: {
+    backgroundColor: '#171717',
+    borderRadius: 22,
+    padding: 15,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#292929',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+
+  walletHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
 
+  walletIcon: {
+    width: 43,
+    height: 43,
+    borderRadius: 14,
+    backgroundColor: '#EF781A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  walletTitleContainer: {
+    flex: 1,
+  },
+
   walletTitle: {
     fontSize: 15,
-    fontWeight: '700',
-    color: '#292929',
+    fontWeight: '900',
+    color: '#FFFFFF',
   },
 
-  walletBalance: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#F58220',
+  walletSubtitle: {
+    fontSize: 9,
+    color: '#D0D0D0',
+    marginTop: 4,
   },
 
-  inputSection: {
-    gap: 9,
+  checkboxButton: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 
-  label: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#444444',
+  checkboxButtonActive: {
+    backgroundColor: '#EF781A',
+    borderColor: '#EF781A',
   },
 
-  amountInput: {
-    height: 54,
+  walletLoading: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E5E5E5',
-    borderRadius: 12,
-    paddingHorizontal: 15,
+    gap: 9,
+    marginTop: 14,
+  },
+
+  walletLoadingText: {
+    fontSize: 10,
+    color: '#FFFFFF',
+  },
+
+  walletAnimated: {
+    overflow: 'hidden',
+  },
+
+  // Added bottom padding and spacing for the maximum usable amount.
+  walletDetails: {
+    marginTop: 13,
+    paddingTop: 12,
+    paddingBottom: 14,
+    borderTopWidth: 1,
+    borderTopColor: '#414141',
+    gap: 12,
+  },
+
+  balanceCard: {
+    minHeight: 91,
     backgroundColor: '#FFFFFF',
-  },
-
-  rupee: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#F58220',
-  },
-
-  input: {
-    flex: 1,
-    paddingHorizontal: 10,
-    fontSize: 17,
-    color: '#222222',
-  },
-
-  summary: {
-    backgroundColor: '#FFF8F1',
     borderRadius: 14,
-    padding: 16,
-    gap: 13,
-    borderWidth: 1,
-    borderColor: '#FFE7D3',
+    paddingVertical: 10,
+    paddingHorizontal: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    overflow: 'hidden',
   },
 
-  summaryRow: {
+  balanceInfo: {
+    flex: 1,
+    zIndex: 1,
+  },
+
+  balanceLabel: {
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+    color: '#555555',
+  },
+
+  balanceValue: {
+    fontSize: 25,
+    fontWeight: '900',
+    color: '#171717',
+    marginTop: 3,
+  },
+
+  compactBalanceValue: {
+    fontSize: 21,
+  },
+
+  // Available badge removed; AVAILABLE BALANCE is sufficient.
+
+  coinsImage: {
+    width: 112,
+    height: 82,
+    marginLeft: 4,
+  },
+
+  walletInputHeading: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
 
-  summaryLabel: {
-    fontSize: 14,
-    color: '#666666',
-    fontWeight: '500',
+  walletInputLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
 
-  summaryValue: {
-    fontSize: 15,
+  useMaxText: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: '#FF9A3D',
+  },
+
+  walletInput: {
+    minHeight: 47,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#F0B17C',
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    backgroundColor: '#FFFFFF',
+  },
+
+  currency: {
+    fontSize: 19,
+    fontWeight: '900',
+    color: '#EF781A',
+  },
+
+  inputText: {
+    flex: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 0,
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#171717',
+    borderWidth: 0,
+    outlineStyle: 'none',
+  } as any,
+
+  inputHint: {
+    fontSize: 10,
+    color: '#E2E2E2',
+    marginTop: 2,
+    marginBottom: 5,
+    lineHeight: 16,
+  },
+
+  billCard: {
+    backgroundColor: '#FFF7EF',
+    borderWidth: 1,
+    borderColor: '#F5E5D5',
+    borderRadius: 19,
+    padding: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 105,
+  },
+
+  billImageWrap: {
+    width: 83,
+    height: 78,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  billCoinsImage: {
+    width: 82,
+    height: 78,
+  },
+
+  billContent: {
+    flex: 1,
+    gap: 9,
+  },
+
+  billHeading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 5,
+  },
+
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: '#171717',
+  },
+
+  requiredBadge: {
+    backgroundColor: '#FFE4CE',
+    borderRadius: 7,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+  },
+
+  requiredText: {
+    fontSize: 8,
+    fontWeight: '900',
+    color: '#E87516',
+    letterSpacing: 0.3,
+  },
+
+  billInput: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1.3,
+    borderColor: '#E5E5E5',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    backgroundColor: '#FFFFFF',
+  },
+
+  billCurrency: {
+    fontSize: 22,
+    fontWeight: '900',
+    color: '#EF781A',
+  },
+
+  billInputText: {
+    flex: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 0,
+    fontSize: 21,
+    fontWeight: '900',
+    color: '#171717',
+    borderWidth: 0,
+    outlineStyle: 'none',
+  } as any,
+
+  summaryCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#F0E5DB',
+    borderRadius: 19,
+    padding: 14,
+    gap: 13,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+
+  summaryHeading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    minHeight: 49,
+  },
+
+  summaryIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: '#FFF0E3',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  summaryTitleContainer: {
+    flex: 1,
+  },
+
+  summaryTitle: {
+    fontSize: 14,
+    fontWeight: '900',
+    color: '#171717',
+  },
+
+  summarySubtitle: {
+    fontSize: 9,
+    color: '#777777',
+    marginTop: 3,
+  },
+
+  summaryBasket: {
+    width: 83,
+    height: 58,
+  },
+
+  summaryRows: {
+    backgroundColor: '#FFFAF6',
+    borderRadius: 14,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+  },
+
+  summaryRow: {
+    minHeight: 47,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 5,
+  },
+
+  summaryLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    flex: 1,
+  },
+
+  summarySmallIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    backgroundColor: '#E9F6ED',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  summarySmallIconOrange: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    backgroundColor: '#FFF0E3',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  summaryLabel: {
+    fontSize: 11,
     color: '#333333',
     fontWeight: '700',
   },
 
+  cashbackValue: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: '#16845E',
+  },
+
+  summaryValue: {
+    fontSize: 14,
+    fontWeight: '900',
+    color: '#171717',
+  },
+
   summaryDivider: {
     height: 1,
-    backgroundColor: '#F0DCCB',
+    backgroundColor: '#EAEAEA',
   },
 
-  totalLabel: {
-    fontSize: 16,
-    color: '#222222',
-    fontWeight: '800',
-  },
-
-  totalValue: {
-    fontSize: 20,
-    color: '#F58220',
-    fontWeight: '900',
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FFF1F0',
+    borderWidth: 1,
+    borderColor: '#F9D4D1',
+    borderRadius: 11,
+    padding: 11,
   },
 
   error: {
+    flex: 1,
+    fontSize: 10,
     color: '#B42318',
-    fontSize: 12,
+    fontWeight: '600',
   },
 
-  button: {
-    minHeight: 52,
+  payButton: {
+    minHeight: 57,
+    borderRadius: 17,
+    backgroundColor: '#F36F08',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 17,
+    shadowColor: '#E87516',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+
+  payIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: '#D95D00',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F58220',
-    borderRadius: 13,
-    marginTop: 2,
+  },
+
+  payButtonText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '900',
+    flex: 1,
+    textAlign: 'center',
   },
 
   disabled: {
-    opacity: 0.5,
+    opacity: 0.48,
+    shadowOpacity: 0,
+    elevation: 0,
   },
 
-  buttonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '800',
+  secureNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+
+  disclaimer: {
+    fontSize: 10,
+    color: '#777777',
+    fontWeight: '600',
   },
 
   checkoutWebView: {
