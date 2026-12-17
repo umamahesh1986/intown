@@ -1683,7 +1683,7 @@ export default function RegisterMerchant() {
               placeholderTextColor="#999"
             />
             {errors.discountAmount && <Text style={styles.errorText}>{errors.discountAmount}</Text>}
-            <Text style={styles.helperText}>Enter a rupee amount, not a percentage or INCoins reward.</Text>
+            
           </View>
 
           <View style={styles.formGroup}>
