@@ -46,6 +46,7 @@ import { SavingsStatCards } from '../components/SavingsStatCards';
 import { GradientSectionHeading } from '../components/GradientSectionHeading';
 import { getSavingsPeriodTotals } from '../utils/savingsTotals';
 import { INCoinsWalletCard } from '../components/incoins/INCoinsWalletCard';
+import { getWalletDetails } from '../utils/walletApi';
 import { MerchantPackBanner } from '../components/MerchantPackBanner';
 import { NearbyMerchantCard, sortSpecialOffersFirst, hasSpecialOffer } from '../components/NearbyMerchantCard';
 import { trackOfferEvent } from '../utils/offerAnalytics';
@@ -279,6 +280,23 @@ export default function DualDashboard() {
   const params = useLocalSearchParams<{ userType?: string }>();
   const { user, logout, token } = useAuthStore();
   const [activeTab, setActiveTab] = useState<'customer' | 'merchant'>('customer');
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const [walletUnavailable, setWalletUnavailable] = useState(false);
+  useFocusEffect(useCallback(() => {
+    if (activeTab !== 'customer') return;
+    let active = true;
+    setWalletBalance(null);
+    setWalletUnavailable(false);
+    const loadWallet = async () => {
+      try {
+        if (!user?.phone) { if (active) setWalletUnavailable(true); return; }
+        const wallet = await getWalletDetails(user.phone);
+        if (active) setWalletBalance(wallet.balance);
+      } catch { if (active) setWalletUnavailable(true); }
+    };
+    void loadWallet();
+    return () => { active = false; };
+  }, [activeTab, user?.phone, transactionRefresh]));
   const [refreshing, setRefreshing] = useState(false);
   const [userData, setUserData] = useState<any>(null);
   const [customerTransactions, setCustomerTransactions] = useState<Transaction[]>([]);
@@ -1198,6 +1216,12 @@ export default function DualDashboard() {
         </View>
         )}
 
+        {activeTab === 'customer' && <TouchableOpacity style={styles.dashboardWalletLink} accessibilityRole="button" accessibilityLabel="View customer wallet" onPress={() => router.push('/wallet')} testID="dual-dashboard-wallet-link">
+          <View style={styles.dashboardWalletIcon}><Ionicons name="wallet-outline" size={20} color="#FF720D" /></View>
+          <View style={{ flex: 1 }}><Text style={styles.dashboardWalletTitle}>INTOWN WALLET</Text><Text style={styles.dashboardWalletBalance}>{walletBalance === null ? (walletUnavailable ? 'Tap to access wallet' : '\u2014') : '\u20b9' + walletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text></View>
+          <View style={styles.dashboardWalletButton}><Text style={styles.dashboardWalletButtonText}>View Wallet {'\u2192'}</Text></View>
+        </TouchableOpacity>}
+
         {/* DEALS NEAR YOU (Customer Only) */}
         {activeTab === 'customer' && (
           <DealsStrip
@@ -1596,6 +1620,12 @@ export default function DualDashboard() {
    STYLES
 ================================ */
 const styles = StyleSheet.create({
+  dashboardWalletLink: { flexDirection: 'row', alignItems: 'center', gap: 14, marginHorizontal: 12, marginTop: 12, marginBottom: 12, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: '#FFC99F', backgroundColor: '#FFF' },
+  dashboardWalletIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: '#FFF5EB', alignItems: 'center', justifyContent: 'center' },
+  dashboardWalletTitle: { color: '#061735', fontSize: 13, fontWeight: '500' },
+  dashboardWalletBalance: { color: '#061735', fontSize: 16, fontWeight: '700', marginTop: 3 },
+  dashboardWalletButton: { backgroundColor: '#FF720D', borderRadius: 24, paddingHorizontal: 15, paddingVertical: 9 },
+  dashboardWalletButtonText: { color: '#FFF', fontSize: 12, fontWeight: '700' },
   dashboardSection: { paddingHorizontal: 16, marginTop: 12 },
   container: {
     flex: 1,
