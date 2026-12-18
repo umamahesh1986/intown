@@ -4,7 +4,6 @@ import {
   Alert,
   Animated,
   Easing,
-  Image,
   Modal,
   Platform,
   ScrollView,
@@ -19,10 +18,9 @@ import { WebView } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
 import { getPlans } from '../utils/api';
 import { useAuthStore } from '../store/authStore';
+import { getWalletDetails } from '../utils/walletApi';
 import {
-  CustomerCashWallet,
   DirectBillPaymentPreview,
-  getCustomerCashWallet,
   previewDirectBillPayment,
 } from '../utils/commissionApi';
 import {
@@ -56,6 +54,30 @@ const money = (value: number) =>
     maximumFractionDigits: 2,
   })}`;
 
+function SlidingCashbackAmount({ value }: { value: number }) {
+  const [values, setValues] = useState({ previous: value, current: value });
+  const latestValue = useRef(value);
+  const progress = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (latestValue.current === value) return;
+    const previous = latestValue.current;
+    latestValue.current = value;
+    progress.stopAnimation();
+    progress.setValue(0);
+    setValues({ previous, current: value });
+    const animation = Animated.timing(progress, { toValue: 1, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true });
+    animation.start();
+    return () => animation.stop();
+  }, [value, progress]);
+
+  return <View accessibilityLabel={`Cashback to wallet ${money(value)}`} style={styles.cashbackAmountWindow}>
+    <Text style={[styles.estimateValue, { opacity: 0 }]}>{money(values.current)}</Text>
+    <Animated.Text accessible={false} style={[styles.estimateValue, styles.cashbackAmountLayer, { opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }), transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [0, -24] }) }] }]}>{money(values.previous)}</Animated.Text>
+    <Animated.Text accessible={false} style={[styles.estimateValue, styles.cashbackAmountLayer, { opacity: progress, transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }] }]}>{money(values.current)}</Animated.Text>
+  </View>;
+}
+
 export default function CommissionPaymentModal({
   visible,
   onClose,
@@ -63,7 +85,7 @@ export default function CommissionPaymentModal({
   merchantId,
   customerId,
 }: Props) {
-  const { token } = useAuthStore();
+  const { token, user } = useAuthStore();
   const fallbackPlans = [
     { id: 2, name: 'INtown Go', duration: 'Week', price: 9 },
     { id: 3, name: 'INtown Plus', duration: 'Month', price: 18 },
@@ -82,12 +104,13 @@ export default function CommissionPaymentModal({
   const compact = width < 380;
 
   const [selectedPlanId, setSelectedPlanId] = useState<number | null>(null);
-  const cashbackPulse = useRef(new Animated.Value(1)).current;
   const [amount, setAmount] = useState('');
   const [walletEnabled, setWalletEnabled] = useState(false);
   const [walletAmountInput, setWalletAmountInput] = useState('');
-  const [wallet, setWallet] = useState<CustomerCashWallet | null>(null);
+  const [wallet, setWallet] = useState<{ availableBalance: number } | null>(null);
   const [walletLoading, setWalletLoading] = useState(false);
+  const [walletLoadFailed, setWalletLoadFailed] = useState(false);
+  const [walletRetry, setWalletRetry] = useState(0);
   const [preview, setPreview] =
     useState<DirectBillPaymentPreview | null>(null);
   const [error, setError] = useState('');
@@ -108,14 +131,9 @@ export default function CommissionPaymentModal({
 
   const amountValue = Number(amount.replace(/,/g, ''));
   const enteredWalletAmount = Number(walletAmountInput || 0);
-  const estimatedCashback = selectedPlanId !== null && Number.isFinite(amountValue) && amountValue > 0
+  const estimatedCashback = Number.isFinite(amountValue) && amountValue > 0
     ? Math.round(amountValue * 10) / 100 : 0;
 
-  useEffect(() => {
-    if (!visible || selectedPlanId === null) return;
-    cashbackPulse.setValue(0.92);
-    Animated.spring(cashbackPulse, { toValue: 1, friction: 5, useNativeDriver: true }).start();
-  }, [selectedPlanId, estimatedCashback, visible, cashbackPulse]);
 
   const validAmount =
     Number.isFinite(amountValue) &&
@@ -139,7 +157,7 @@ export default function CommissionPaymentModal({
   // Increased height to prevent the maximum amount hint from being clipped.
   const walletHeight = walletAnimation.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, compact ? 270 : 265],
+    outputRange: [0, compact ? 195 : 185],
   });
 
   const walletOpacity = walletAnimation.interpolate({
@@ -148,19 +166,20 @@ export default function CommissionPaymentModal({
   });
 
   useEffect(() => {
-    if (!visible || !token || !customerId) return;
+    if (!visible || !user?.phone) return;
 
     let active = true;
     setWalletLoading(true);
-    setError('');
+    setWalletLoadFailed(false);
 
-    getCustomerCashWallet(customerId, token)
+    setWallet(null);
+    getWalletDetails(user.phone)
       .then(data => {
-        if (active) setWallet(data);
+        if (active) setWallet({ availableBalance: data.balance });
       })
       .catch(e => {
         if (active) {
-          setError('Could not load your cashback wallet. Please try again later.');
+          setWalletLoadFailed(true);
         }
       })
       .finally(() => {
@@ -170,7 +189,7 @@ export default function CommissionPaymentModal({
     return () => {
       active = false;
     };
-  }, [visible, token, customerId]);
+  }, [visible, user?.phone, walletRetry]);
 
   useEffect(() => {
     const id = ++requestId.current;
@@ -267,6 +286,11 @@ export default function CommissionPaymentModal({
 
     if (walletEnabled && !wallet) {
       setError('Cashback Wallet details are not loaded yet.');
+      return;
+    }
+
+    if (walletEnabled && walletAmount > 0) {
+      setError('Wallet payments are not available yet. Turn off Cashback Wallet to continue.');
       return;
     }
 
@@ -394,13 +418,10 @@ export default function CommissionPaymentModal({
     setCheckoutScript(null);
   };
 
-  const displayedBill =
-    preview?.totalBillAmount ??
-    (Number.isFinite(amountValue) ? amountValue : 0);
+  const displayedCashback = walletEnabled && validWalletAmount ? walletAmount : 0;
+  const displayedBill = Math.max(0, (Number.isFinite(amountValue) ? amountValue : 0) - displayedCashback);
 
-  const displayedCashback = preview?.walletAmountUsed || 0;
-
-  const canPay = !busy && validAmount;
+  const canPay = !busy && validAmount && (!walletEnabled || validWalletAmount);
 
   return (
     <Modal
@@ -470,7 +491,7 @@ export default function CommissionPaymentModal({
                 </View>
 
                 <View style={styles.walletTitleContainer}>
-                  <Text style={styles.walletTitle}>Cashback Wallet {wallet ? <Text style={styles.walletAvailable}>{money(wallet.availableBalance)} avail.</Text> : null}</Text>
+                  <Text style={styles.walletTitle}>Cashback Wallet <Text style={styles.walletAvailable}>{wallet ? money(wallet.availableBalance) : walletLoading ? 'Loading...' : 'Unavailable'}</Text></Text>
                   <Text style={styles.walletSubtitle}>
                     Collect cashback and save on every bill
                   </Text>
@@ -478,9 +499,10 @@ export default function CommissionPaymentModal({
 
                 <TouchableOpacity
                   onPress={handleWalletToggle}
-                  disabled={walletLoading || !wallet || busy}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: walletEnabled }}
+                  disabled={busy}
+                  accessibilityRole="switch"
+                  accessibilityLabel="Use Cashback Wallet"
+                  accessibilityState={{ checked: walletEnabled, disabled: busy }}
                   testID="wallet-checkbox"
                   activeOpacity={0.8}
                   style={[
@@ -512,30 +534,6 @@ export default function CommissionPaymentModal({
                 ]}
               >
                 <View style={styles.walletDetails}>
-                  {/* AVAILABLE BALANCE */}
-                  <View style={styles.balanceCard}>
-                    <View style={styles.balanceInfo}>
-                      <Text style={styles.balanceLabel}>
-                        AVAILABLE BALANCE
-                      </Text>
-
-                      <Text
-                        style={[
-                          styles.balanceValue,
-                          compact && styles.compactBalanceValue,
-                        ]}
-                      >
-                        {money(wallet?.availableBalance || 0)}
-                      </Text>
-                    </View>
-
-                    <Image
-                      source={require('../assets/images/coines.png')}
-                      style={styles.coinsImage}
-                      resizeMode="contain"
-                    />
-                  </View>
-
                   {/* CASHBACK INPUT */}
                   <View style={styles.walletInputHeading}>
                     <Text style={styles.walletInputLabel}>
@@ -568,19 +566,21 @@ export default function CommissionPaymentModal({
                           setError('');
                         }
                       }}
+                      accessibilityLabel="Cashback amount to use"
                       keyboardType="decimal-pad"
                       placeholder="0.00"
                       placeholderTextColor="#9A9A9A"
                       style={styles.inputText}
-                      editable={!busy}
+                      editable={!busy && !!wallet}
                       underlineColorAndroid="transparent"
                       selectionColor="#EF781A"
                     />
                   </View>
 
                   <Text style={styles.inputHint}>
-                    Maximum usable amount: {money(maxWalletAmount)}
+                    {wallet ? `Maximum usable amount: ${money(maxWalletAmount)}` : walletLoading ? 'Loading your wallet balance...' : 'Wallet balance is unavailable. Verify your wallet and try again.'}
                   </Text>
+                  {walletLoadFailed && <TouchableOpacity accessibilityRole="button" onPress={() => setWalletRetry(value => value + 1)} disabled={walletLoading}><Text style={styles.useMaxText}>Retry balance</Text></TouchableOpacity>}
                 </View>
               </Animated.View>
             </View>
@@ -619,6 +619,11 @@ export default function CommissionPaymentModal({
                 </View>
               </View>
             </View>
+
+              <View accessibilityLiveRegion="polite" style={styles.estimatedCashback}>
+                <View style={{ flex: 1 }}><Text style={styles.estimateLabel}>Cashback to wallet</Text><Text style={{ color: '#557967', fontSize: 11, marginTop: 4 }}>10% of your total bill</Text></View>
+                <SlidingCashbackAmount value={estimatedCashback} />
+              </View>
 
             {/* PAYMENT SUMMARY */}
             <View style={styles.summaryCard}>
@@ -786,10 +791,12 @@ const styles = StyleSheet.create({
   planPrice: { color: '#14213B', fontWeight: '700', fontSize: 14, marginTop: 4 },
   planLink: { paddingVertical: 8 },
   planLinkText: { color: '#F36F08', fontWeight: '700' },
-  walletAvailable: { color: '#72E4B5', fontSize: 10 },
-  estimatedCashback: { flexDirection: 'row', justifyContent: 'space-between', backgroundColor: '#EAFBF3', borderRadius: 10, padding: 10 },
+  walletAvailable: { color: '#72E4B5', fontSize: 12, fontWeight: '700' },
+  estimatedCashback: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#EAFBF3', borderRadius: 12, padding: 14, marginBottom: 16 },
   estimateLabel: { color: '#166047', fontSize: 12, fontWeight: '600' },
   estimateValue: { color: '#008A58', fontSize: 14, fontWeight: '700' },
+  cashbackAmountWindow: { minWidth: 90, height: 24, overflow: 'hidden', justifyContent: 'center', alignItems: 'flex-end' },
+  cashbackAmountLayer: { position: 'absolute', right: 0, top: 2, textAlign: 'right' },
   estimateNote: { color: '#64748B', fontSize: 10, marginTop: -7 },
   backdrop: {
     flex: 1,
