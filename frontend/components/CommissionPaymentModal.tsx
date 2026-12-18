@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
+import { getPlans } from '../utils/api';
 import { useAuthStore } from '../store/authStore';
 import {
   CustomerCashWallet,
@@ -63,9 +64,25 @@ export default function CommissionPaymentModal({
   customerId,
 }: Props) {
   const { token } = useAuthStore();
+  const fallbackPlans = [
+    { id: 2, name: 'INtown Go', duration: 'Week', price: 9 },
+    { id: 3, name: 'INtown Plus', duration: 'Month', price: 18 },
+    { id: 4, name: 'INtown Max', duration: 'Year', price: 99 },
+  ];
+  const [customerPlans, setCustomerPlans] = useState<Array<{ id: number; name: string; duration: string; price: number }>>(fallbackPlans);
+  useEffect(() => {
+    if (!visible) return;
+    let active = true;
+    getPlans().then(data => {
+      if (active) { const plans = Array.isArray(data) ? data.filter((plan: any) => plan && Number.isFinite(Number(plan.price))).slice(0, 3) : []; setCustomerPlans(plans.length ? plans : fallbackPlans); }
+    }).catch(() => { if (active) setCustomerPlans(fallbackPlans); });
+    return () => { active = false; };
+  }, [visible]);
   const { width } = useWindowDimensions();
   const compact = width < 380;
 
+  const [selectedPlanId, setSelectedPlanId] = useState<number | null>(null);
+  const cashbackPulse = useRef(new Animated.Value(1)).current;
   const [amount, setAmount] = useState('');
   const [walletEnabled, setWalletEnabled] = useState(false);
   const [walletAmountInput, setWalletAmountInput] = useState('');
@@ -74,6 +91,8 @@ export default function CommissionPaymentModal({
   const [preview, setPreview] =
     useState<DirectBillPaymentPreview | null>(null);
   const [error, setError] = useState('');
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [checkoutScript, setCheckoutScript] =
     useState<string | null>(null);
@@ -89,6 +108,14 @@ export default function CommissionPaymentModal({
 
   const amountValue = Number(amount.replace(/,/g, ''));
   const enteredWalletAmount = Number(walletAmountInput || 0);
+  const estimatedCashback = selectedPlanId !== null && Number.isFinite(amountValue) && amountValue > 0
+    ? Math.round(amountValue * 10) / 100 : 0;
+
+  useEffect(() => {
+    if (!visible || selectedPlanId === null) return;
+    cashbackPulse.setValue(0.92);
+    Animated.spring(cashbackPulse, { toValue: 1, friction: 5, useNativeDriver: true }).start();
+  }, [selectedPlanId, estimatedCashback, visible, cashbackPulse]);
 
   const validAmount =
     Number.isFinite(amountValue) &&
@@ -133,7 +160,7 @@ export default function CommissionPaymentModal({
       })
       .catch(e => {
         if (active) {
-          setError(e.message || 'Could not load Cashback Wallet.');
+          setError('Could not load your cashback wallet. Please try again later.');
         }
       })
       .finally(() => {
@@ -148,6 +175,7 @@ export default function CommissionPaymentModal({
   useEffect(() => {
     const id = ++requestId.current;
     setPreview(null);
+    setPreviewLoading(false);
 
     if (
       !visible ||
@@ -160,6 +188,7 @@ export default function CommissionPaymentModal({
       return;
     }
 
+    setPreviewLoading(true);
     const timer = setTimeout(() => {
       previewDirectBillPayment(
         {
@@ -173,11 +202,14 @@ export default function CommissionPaymentModal({
         .then(data => {
           if (requestId.current === id) {
             setPreview(data);
+            setPreviewLoading(false);
+            setError('');
           }
         })
         .catch(e => {
           if (requestId.current === id) {
-            setError(e.message || 'Could not calculate payment.');
+            setPreviewLoading(false);
+            setError('Payment service is unavailable. Tap Continue to Payment to retry.');
           }
         });
     }, 350);
@@ -194,6 +226,7 @@ export default function CommissionPaymentModal({
     walletEnabled,
     walletAmount,
     validWalletAmount,
+    previewAttempt,
   ]);
 
   const handleWalletToggle = () => {
@@ -238,7 +271,12 @@ export default function CommissionPaymentModal({
     }
 
     if (!preview) {
-      setError('Please wait while payment details are calculated.');
+      if (previewLoading) {
+        setError('Calculating payment details. Please wait.');
+      } else {
+        setError('Retrying payment calculation...');
+        setPreviewAttempt(previous => previous + 1);
+      }
       return;
     }
 
@@ -362,12 +400,7 @@ export default function CommissionPaymentModal({
 
   const displayedCashback = preview?.walletAmountUsed || 0;
 
-  const canPay =
-    !busy &&
-    !walletLoading &&
-    validAmount &&
-    !!preview &&
-    (!walletEnabled || validWalletAmount);
+  const canPay = !busy && validAmount;
 
   return (
     <Modal
@@ -378,14 +411,9 @@ export default function CommissionPaymentModal({
       onRequestClose={onClose}
     >
       <View style={styles.backdrop}>
-        <View style={[styles.modalCard, { maxWidth: 560 }]}>
-          <View style={styles.topHandle} />
+        <View style={[styles.modalCard, { maxWidth: 390 }]}>
+          <View style={styles.handleArea}><View style={styles.topHandle} /></View>
 
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.scrollContent}
-          >
             {/* HEADER */}
             <View style={styles.header}>
               <View style={styles.brandSection}>
@@ -419,31 +447,30 @@ export default function CommissionPaymentModal({
               </TouchableOpacity>
             </View>
 
-            {/* SHOP AND SAVE BANNER */}
-            <View style={styles.banner}>
-              <View style={styles.bannerTextContainer}>
-                <Text style={styles.bannerTitle}>Shop & Save</Text>
-                <Text style={styles.bannerSubtitle}>
-                  Use cashback and save on your bill
-                </Text>
-              </View>
 
-              <Image
-                source={require('../assets/images/basket.png')}
-                style={styles.bannerBasket}
-                resizeMode="contain"
-              />
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.scrollContent}
+          >
+            <View style={styles.planWalletGroup}>
+            <View style={styles.planSection}>
+              <View style={styles.planHeader}><Text style={styles.planTitle}><Text style={styles.planDot}>{'\u2022'}</Text>  Customer Plan</Text><Text style={styles.planHint}>Select plan • Double Cashback</Text></View>
+              <View style={styles.planRow}>{customerPlans.map(plan => {
+                const selected = selectedPlanId === plan.id;
+                return <TouchableOpacity key={plan.id} style={[styles.planOption, selected && styles.planOptionSelected]} accessibilityRole="radio" accessibilityLabel={plan.name + ' ' + plan.duration} accessibilityState={{ selected, disabled: busy }} disabled={busy} onPress={() => setSelectedPlanId(plan.id)} testID={`customer-plan-${plan.id}`}><Text style={[styles.planDuration, selected && styles.planDurationSelected]}>{plan.duration || plan.name}</Text><Text style={styles.planPrice}>{money(Number(plan.price))}</Text></TouchableOpacity>;
+              })}</View>
             </View>
 
             {/* CASHBACK WALLET */}
             <View style={styles.walletCard}>
               <View style={styles.walletHeader}>
                 <View style={styles.walletIcon}>
-                  <Ionicons name="wallet" size={22} color="#FFFFFF" />
+                  <Ionicons name="wallet" size={20} color="#FF720D" />
                 </View>
 
                 <View style={styles.walletTitleContainer}>
-                  <Text style={styles.walletTitle}>Cashback Wallet</Text>
+                  <Text style={styles.walletTitle}>Cashback Wallet {wallet ? <Text style={styles.walletAvailable}>{money(wallet.availableBalance)} avail.</Text> : null}</Text>
                   <Text style={styles.walletSubtitle}>
                     Collect cashback and save on every bill
                   </Text>
@@ -461,13 +488,7 @@ export default function CommissionPaymentModal({
                     walletEnabled && styles.checkboxButtonActive,
                   ]}
                 >
-                  {walletEnabled ? (
-                    <Ionicons
-                      name="checkmark"
-                      size={19}
-                      color="#FFFFFF"
-                    />
-                  ) : null}
+                  <View style={styles.toggleThumb} />
                 </TouchableOpacity>
               </View>
 
@@ -564,16 +585,10 @@ export default function CommissionPaymentModal({
               </Animated.View>
             </View>
 
+            </View>
+
             {/* TOTAL BILL */}
             <View style={styles.billCard}>
-              <View style={styles.billImageWrap}>
-                <Image
-                  source={require('../assets/images/coines.png')}
-                  style={styles.billCoinsImage}
-                  resizeMode="contain"
-                />
-              </View>
-
               <View style={styles.billContent}>
                 <View style={styles.billHeading}>
                   <Text style={styles.sectionTitle}>Total Bill</Text>
@@ -621,23 +636,13 @@ export default function CommissionPaymentModal({
                   </Text>
                 </View>
 
-                <Image
-                  source={require('../assets/images/sumery-besket.png')}
-                  style={styles.summaryBasket}
-                  resizeMode="contain"
-                />
               </View>
 
+              {selectedPlanId !== null && <Animated.View style={[styles.estimatedCashback, { transform: [{ scale: cashbackPulse }] }]} accessibilityLiveRegion="polite"><Text style={styles.estimateLabel}>Estimated cashback (10%)</Text><Text style={styles.estimateValue}>{money(estimatedCashback)}</Text></Animated.View>}
+              {selectedPlanId !== null && <Text style={styles.estimateNote}>Estimate only; plan purchase and cashback are subject to confirmation.</Text>}
               <View style={styles.summaryRows}>
                 <View style={styles.summaryRow}>
                   <View style={styles.summaryLeft}>
-                    <View style={styles.summarySmallIcon}>
-                      <Ionicons
-                        name="wallet"
-                        size={16}
-                        color="#16845E"
-                      />
-                    </View>
                     <Text style={styles.summaryLabel}>
                       Cashback Used
                     </Text>
@@ -652,13 +657,6 @@ export default function CommissionPaymentModal({
 
                 <View style={styles.summaryRow}>
                   <View style={styles.summaryLeft}>
-                    <View style={styles.summarySmallIconOrange}>
-                      <Ionicons
-                        name="receipt"
-                        size={16}
-                        color="#EF781A"
-                      />
-                    </View>
                     <Text style={styles.summaryLabel}>Total Bill</Text>
                   </View>
 
@@ -680,53 +678,6 @@ export default function CommissionPaymentModal({
                 <Text style={styles.error}>{error}</Text>
               </View>
             )}
-
-            {/* PAY BUTTON */}
-            <TouchableOpacity
-              onPress={() => void pay()}
-              disabled={!canPay}
-              activeOpacity={0.85}
-              style={[styles.payButton, !canPay && styles.disabled]}
-              testID="pay-bill-button"
-            >
-              {busy ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <>
-                  <View style={styles.payIcon}>
-                    <Ionicons
-                      name="lock-closed"
-                      size={17}
-                      color="#FFFFFF"
-                    />
-                  </View>
-
-                  <Text style={styles.payButtonText}>
-                    {preview
-                      ? `Pay ${money(preview.upiAmountToPay)}`
-                      : 'Continue to Payment'}
-                  </Text>
-
-                  <Ionicons
-                    name="arrow-forward"
-                    size={23}
-                    color="#FFFFFF"
-                  />
-                </>
-              )}
-            </TouchableOpacity>
-
-            {/* SECURE FOOTER */}
-            <View style={styles.secureNote}>
-              <Ionicons
-                name="shield-checkmark"
-                size={15}
-                color="#16845E"
-              />
-              <Text style={styles.disclaimer}>
-                Secure payment powered by Paytm
-              </Text>
-            </View>
 
             {/* PAYTM CHECKOUT */}
             {checkoutScript && Platform.OS !== 'web' && (
@@ -764,6 +715,54 @@ export default function CommissionPaymentModal({
               </View>
             )}
           </ScrollView>
+          <View style={styles.footer}>
+            {!!error && <Text style={styles.footerError} accessibilityLiveRegion="polite">{error}</Text>}
+            {/* PAY BUTTON */}
+            <TouchableOpacity
+              onPress={() => void pay()}
+              disabled={!canPay}
+              activeOpacity={0.85}
+              style={[styles.payButton, !canPay && styles.disabled]}
+              testID="pay-bill-button"
+            >
+              {busy ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <>
+                  <View style={styles.payIcon}>
+                    <Ionicons
+                      name="lock-closed"
+                      size={17}
+                      color="#FFFFFF"
+                    />
+                  </View>
+
+                  <Text style={styles.payButtonText}>
+                    Continue to Payment
+                  </Text>
+
+                  <Ionicons
+                    name="arrow-forward"
+                    size={23}
+                    color="#FFFFFF"
+                  />
+                </>
+              )}
+            </TouchableOpacity>
+
+            {/* SECURE FOOTER */}
+            <View style={styles.secureNote}>
+              <Ionicons
+                name="shield-checkmark"
+                size={15}
+                color="#16845E"
+              />
+              <Text style={styles.disclaimer}>
+                Secure payment powered by Paytm
+              </Text>
+            </View>
+
+          </View>
         </View>
       </View>
     </Modal>
@@ -771,6 +770,28 @@ export default function CommissionPaymentModal({
 }
 
 const styles = StyleSheet.create({
+  handleArea: { backgroundColor: '#FFFFFF', paddingTop: 12, paddingBottom: 12 },
+  planDot: { color: '#FF720D' },
+  planWalletGroup: { borderRadius: 16, overflow: 'hidden', backgroundColor: '#FFF9F1', elevation: 2 },
+  planSection: { backgroundColor: '#FFF9F1', padding: 16 },
+  footerError: { color: '#B42318', fontSize: 12, textAlign: 'center' },
+  footer: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: Platform.OS === 'ios' ? 20 : 12, gap: 12, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#EEF1F5' },
+  planHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+  planTitle: { color: '#14213B', fontSize: 14, fontWeight: '700' },
+  planHint: { color: '#F36F08', fontSize: 10, backgroundColor: '#FFF0DF', borderWidth: 1, borderColor: '#FFD3A5', borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4 },
+  planRow: { flexDirection: 'row', gap: 8 },
+  planOption: { flex: 1, minHeight: 62, borderWidth: 1, borderColor: '#DCE4EE', backgroundColor: '#FFF', borderRadius: 12, padding: 10, alignItems: 'center', justifyContent: 'center' },
+  planOptionSelected: { borderColor: '#FF720D', borderWidth: 2 },
+  planDurationSelected: { color: '#FF720D' },
+  planDuration: { color: '#64748B', fontSize: 11, textAlign: 'center' },
+  planPrice: { color: '#14213B', fontWeight: '700', fontSize: 14, marginTop: 4 },
+  planLink: { paddingVertical: 8 },
+  planLinkText: { color: '#F36F08', fontWeight: '700' },
+  walletAvailable: { color: '#72E4B5', fontSize: 10 },
+  estimatedCashback: { flexDirection: 'row', justifyContent: 'space-between', backgroundColor: '#EAFBF3', borderRadius: 10, padding: 10 },
+  estimateLabel: { color: '#166047', fontSize: 12, fontWeight: '600' },
+  estimateValue: { color: '#008A58', fontSize: 14, fontWeight: '700' },
+  estimateNote: { color: '#64748B', fontSize: 10, marginTop: -7 },
   backdrop: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -780,13 +801,14 @@ const styles = StyleSheet.create({
 
   modalCard: {
     width: '100%',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#F6F8FB',
     borderTopLeftRadius: 29,
     borderTopRightRadius: 29,
     maxHeight: '95%',
-    paddingTop: 11,
-    paddingHorizontal: 17,
-    paddingBottom: Platform.OS === 'ios' ? 28 : 18,
+    overflow: 'hidden',
+    paddingTop: 0,
+    paddingHorizontal: 0,
+    paddingBottom: 0,
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: -8 },
     shadowOpacity: 0.18,
@@ -795,7 +817,9 @@ const styles = StyleSheet.create({
   },
 
   scrollContent: {
-    paddingBottom: 10,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 16,
     gap: 15,
   },
 
@@ -803,15 +827,19 @@ const styles = StyleSheet.create({
     width: 42,
     height: 4,
     borderRadius: 5,
-    backgroundColor: '#D7D7D7',
+    backgroundColor: '#DFE5ED',
     alignSelf: 'center',
-    marginBottom: 17,
   },
 
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 20,
+    paddingBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF1F5',
   },
 
   brandSection: {
@@ -832,7 +860,7 @@ const styles = StyleSheet.create({
 
   headerTitle: {
     fontSize: 21,
-    fontWeight: '900',
+    fontWeight: '700',
     color: '#171717',
     letterSpacing: -0.5,
   },
@@ -848,7 +876,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: '#EAF6ED',
+    backgroundColor: '#EDFBF5',
+    borderWidth: 1,
+    borderColor: '#A9F0CF',
     paddingHorizontal: 9,
     paddingVertical: 7,
     borderRadius: 20,
@@ -857,7 +887,7 @@ const styles = StyleSheet.create({
 
   secureBadgeText: {
     fontSize: 9,
-    fontWeight: '900',
+    fontWeight: '700',
     color: '#16845E',
     letterSpacing: 0.5,
   },
@@ -865,8 +895,8 @@ const styles = StyleSheet.create({
   closeButton: {
     width: 34,
     height: 34,
-    borderRadius: 12,
-    backgroundColor: '#F1F1F1',
+    borderRadius: 20,
+    backgroundColor: '#F0F4F9',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -889,7 +919,7 @@ const styles = StyleSheet.create({
 
   bannerTitle: {
     fontSize: 21,
-    fontWeight: '900',
+    fontWeight: '700',
     color: '#E96F13',
     letterSpacing: -0.6,
   },
@@ -909,12 +939,12 @@ const styles = StyleSheet.create({
   },
 
   walletCard: {
-    backgroundColor: '#171717',
-    borderRadius: 22,
+    backgroundColor: '#101A30',
+    borderRadius: 0,
     padding: 15,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#292929',
+    borderColor: '#101A30',
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.15,
@@ -932,7 +962,9 @@ const styles = StyleSheet.create({
     width: 43,
     height: 43,
     borderRadius: 14,
-    backgroundColor: '#EF781A',
+    backgroundColor: '#3B2929',
+    borderWidth: 1,
+    borderColor: '#8D410B',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -943,7 +975,7 @@ const styles = StyleSheet.create({
 
   walletTitle: {
     fontSize: 15,
-    fontWeight: '900',
+    fontWeight: '700',
     color: '#FFFFFF',
   },
 
@@ -954,20 +986,16 @@ const styles = StyleSheet.create({
   },
 
   checkboxButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 9,
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
+    width: 44,
+    height: 25,
+    borderRadius: 15,
+    padding: 3,
+    backgroundColor: '#40506A',
+    alignItems: 'flex-start',
     justifyContent: 'center',
   },
-
-  checkboxButtonActive: {
-    backgroundColor: '#EF781A',
-    borderColor: '#EF781A',
-  },
+  checkboxButtonActive: { backgroundColor: '#EF781A', alignItems: 'flex-end' },
+  toggleThumb: { width: 19, height: 19, borderRadius: 10, backgroundColor: '#FFFFFF' },
 
   walletLoading: {
     flexDirection: 'row',
@@ -1014,14 +1042,14 @@ const styles = StyleSheet.create({
 
   balanceLabel: {
     fontSize: 9,
-    fontWeight: '900',
+    fontWeight: '700',
     letterSpacing: 0.8,
     color: '#555555',
   },
 
   balanceValue: {
     fontSize: 25,
-    fontWeight: '900',
+    fontWeight: '700',
     color: '#171717',
     marginTop: 3,
   },
@@ -1052,7 +1080,7 @@ const styles = StyleSheet.create({
 
   useMaxText: {
     fontSize: 10,
-    fontWeight: '900',
+    fontWeight: '700',
     color: '#FF9A3D',
   },
 
@@ -1069,7 +1097,7 @@ const styles = StyleSheet.create({
 
   currency: {
     fontSize: 19,
-    fontWeight: '900',
+    fontWeight: '700',
     color: '#EF781A',
   },
 
@@ -1093,9 +1121,9 @@ const styles = StyleSheet.create({
   },
 
   billCard: {
-    backgroundColor: '#FFF7EF',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#F5E5D5',
+    borderColor: '#EEF0F4',
     borderRadius: 19,
     padding: 12,
     flexDirection: 'row',
@@ -1130,7 +1158,7 @@ const styles = StyleSheet.create({
 
   sectionTitle: {
     fontSize: 16,
-    fontWeight: '900',
+    fontWeight: '700',
     color: '#171717',
   },
 
@@ -1143,7 +1171,7 @@ const styles = StyleSheet.create({
 
   requiredText: {
     fontSize: 8,
-    fontWeight: '900',
+    fontWeight: '700',
     color: '#E87516',
     letterSpacing: 0.3,
   },
@@ -1156,12 +1184,12 @@ const styles = StyleSheet.create({
     borderColor: '#E5E5E5',
     borderRadius: 12,
     paddingHorizontal: 12,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#F7F9FC',
   },
 
   billCurrency: {
     fontSize: 22,
-    fontWeight: '900',
+    fontWeight: '700',
     color: '#EF781A',
   },
 
@@ -1170,7 +1198,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 0,
     fontSize: 21,
-    fontWeight: '900',
+    fontWeight: '700',
     color: '#171717',
     borderWidth: 0,
     outlineStyle: 'none',
@@ -1179,7 +1207,7 @@ const styles = StyleSheet.create({
   summaryCard: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#F0E5DB',
+    borderColor: '#EEF1F5',
     borderRadius: 19,
     padding: 14,
     gap: 13,
@@ -1212,7 +1240,7 @@ const styles = StyleSheet.create({
 
   summaryTitle: {
     fontSize: 14,
-    fontWeight: '900',
+    fontWeight: '700',
     color: '#171717',
   },
 
@@ -1228,7 +1256,7 @@ const styles = StyleSheet.create({
   },
 
   summaryRows: {
-    backgroundColor: '#FFFAF6',
+    backgroundColor: '#F7F9FC',
     borderRadius: 14,
     paddingHorizontal: 11,
     paddingVertical: 5,
@@ -1275,13 +1303,13 @@ const styles = StyleSheet.create({
 
   cashbackValue: {
     fontSize: 13,
-    fontWeight: '900',
+    fontWeight: '700',
     color: '#16845E',
   },
 
   summaryValue: {
     fontSize: 14,
-    fontWeight: '900',
+    fontWeight: '700',
     color: '#171717',
   },
 
@@ -1328,7 +1356,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 12,
-    backgroundColor: '#D95D00',
+    backgroundColor: '#FF963D',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1336,7 +1364,7 @@ const styles = StyleSheet.create({
   payButtonText: {
     color: '#FFFFFF',
     fontSize: 15,
-    fontWeight: '900',
+    fontWeight: '700',
     flex: 1,
     textAlign: 'center',
   },

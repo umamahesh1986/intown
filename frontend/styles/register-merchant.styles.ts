@@ -2,7 +2,24 @@
 import { StyleSheet } from 'react-native';
 
 export const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F5F5F5' },
+  container: { flex: 1, backgroundColor: '#F8F6FC' },
+  progressRow: { flexDirection: 'row', justifyContent: 'space-between', backgroundColor: '#FFF', borderWidth: 1, borderColor: '#F0D6C9', borderRadius: 10, paddingVertical: 14, marginBottom: 16 },
+  progressLineLeft: { position: 'absolute', top: 12, left: 0, right: '50%', height: 1, backgroundColor: '#E8CFC2' },
+  progressLineRight: { position: 'absolute', top: 12, left: '50%', right: 0, height: 1, backgroundColor: '#E8CFC2' },
+  progressLineActive: { backgroundColor: '#FF720D' },
+  progressItem: { flex: 1, alignItems: 'center' },
+  progressCircle: { width: 25, height: 25, borderRadius: 13, borderWidth: 1, borderColor: '#E8CFC2', alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFF' },
+  progressCircleActive: { backgroundColor: '#FF720D', borderColor: '#FF720D' },
+  progressNumber: { color: '#765F55', fontSize: 11 },
+  progressNumberActive: { color: '#FFF', fontWeight: '700' },
+  progressLabel: { color: '#6B5A55', fontSize: 10, marginTop: 4 },
+  progressLabelActive: { color: '#F26B0A', fontWeight: '700' },
+  stepCard: { backgroundColor: '#FFF', borderWidth: 1, borderColor: '#F0D6C9', borderRadius: 10, padding: 14, marginBottom: 12 },
+  stepFooter: { flexDirection: 'row', gap: 10, padding: 12, backgroundColor: '#FFF', borderTopWidth: 1, borderTopColor: '#EEE' },
+  stepBackButton: { borderWidth: 1, borderColor: '#E9CFC0', borderRadius: 8, padding: 14, minWidth: 85, alignItems: 'center' },
+  stepBackText: { color: '#1A1A1A', fontWeight: '600' },
+  stepNextButton: { flex: 1, backgroundColor: '#FF720D', borderRadius: 8, padding: 14, alignItems: 'center' },
+  stepNextText: { color: '#FFF', fontWeight: '700' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -25,8 +42,10 @@ export const styles = StyleSheet.create({
   placeholder: {
     width: 40,
   },
-  content: { padding: 16 },
+  content: { flex: 1, padding: 16 },
   formGroup: { marginBottom: 16 },
+  kycPreview: { width: '100%', height: 150, borderRadius: 8, backgroundColor: '#F7F7F7', marginBottom: 8 },
+  kycRemoveText: { color: '#C83B2B', fontWeight: '600', marginBottom: 10 },
   label: { fontSize: 14, fontWeight: '600', marginBottom: 6 },
   slug:{
     fontSize: 12,

@@ -62,6 +62,9 @@ export default function RegisterMerchant() {
 
   /* ================= ORIGINAL STATES (UNCHANGED) ================= */
 
+  const [step, setStep] = useState(0);
+  const scrollRef = useRef<ScrollView>(null);
+  const stepLabels = ['Contact', 'Shop', 'Location', 'Offers', 'Bank'];
   const [contactName, setContactName] = useState('');
   const [businessName, setBusinessName] = useState('');
 
@@ -89,6 +92,13 @@ export default function RegisterMerchant() {
   const timingErrors = validateBreakTimes(openAt, closeAt, breakStartAt, breakEndAt);
   const [weekOff, setWeekOff] = useState('');
   const [offer, setOffer] = useState('');
+  const [bankAccountName, setBankAccountName] = useState('');
+  const [bankAccountNumber, setBankAccountNumber] = useState('');
+  const [confirmBankAccountNumber, setConfirmBankAccountNumber] = useState('');
+  const [bankIfsc, setBankIfsc] = useState('');
+  const [kycDocuments, setKycDocuments] = useState<Record<string, string>>({});
+  const [agreedToPrivacyConsent, setAgreedToPrivacyConsent] = useState(false);
+  const [showPrivacy, setShowPrivacy] = useState(false);
   const [isPickupEnabled, setPickupEnabled] = useState(false);
   const [isSlotBookingEnabled, setSlotBookingEnabled] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState<string | null>(null);
@@ -252,7 +262,7 @@ export default function RegisterMerchant() {
   /* ================= JOINING FEE PAYMENT STATE ================= */
   const GST_RATE = 1 + MERCHANT_GST_RATE;
   const PLANS = MERCHANT_PLANS;
-  const [selectedPlanId, setSelectedPlanId] = useState<MerchantPlanId>('LAUNCH');
+  const [selectedPlanId, setSelectedPlanId] = useState<MerchantPlanId>('FREE');
   const selectedPlan = PLANS.find(p => p.id === selectedPlanId) || PLANS[0];
   const JOINING_FEE_AMOUNT = Math.round(selectedPlan.basePrice * GST_RATE * 100) / 100;
   const RAZORPAY_KEY_ID = 'rzp_live_RrNfvARmKIkZ7C';
@@ -301,8 +311,12 @@ export default function RegisterMerchant() {
     pincode.trim().length > 0 &&
     location !== null && location.latitude !== undefined && location.longitude !== undefined &&
     introducedByValid &&
-    paymentCompleted &&
-    agreedToTerms && Object.keys(timingErrors).length === 0;
+    (selectedPlanId === 'FREE' || paymentCompleted) &&
+    !!bankAccountName.trim() && !!bankAccountNumber && bankAccountNumber === confirmBankAccountNumber &&
+    /^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(bankIfsc) &&
+    agreedToTerms &&
+    agreedToPrivacyConsent &&
+    Object.keys(timingErrors).length === 0;
 
   // Fields required BEFORE the merchant can pay the joining fee.
   // Kept lightweight so the button becomes clickable as soon as the
@@ -570,7 +584,7 @@ export default function RegisterMerchant() {
       setYearsInBusiness(draft.yearsInBusiness ?? '');
       setBranches(draft.branches ?? '');
       setEmail(draft.email ?? '');
-      setPhoneNumber(draft.phoneNumber ?? '');
+      if (draft.phoneNumber) setPhoneNumber(draft.phoneNumber);
       setPincode(draft.pincode ?? '');
       setAddress(draft.address ?? '');
       setIntroducedBy(draft.introducedBy ?? '');
@@ -713,12 +727,15 @@ export default function RegisterMerchant() {
 
   /* ================= VALIDATION (UNCHANGED) ================= */
 
-  const validateForm = () => {
+  const validateForm = (currentStep?: number) => {
     const newErrors: any = { ...timingErrors };
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     // BUSINESS
-    if (!contactName) newErrors.contactName = 'Required';
+    if (!contactName.trim()) newErrors.contactName = 'Required';
+    if (!businessName.trim()) newErrors.businessName = 'Required';
+    if (!description.trim()) newErrors.description = 'Required';
+    if (selectedCategoryId === null) newErrors.businessCategory = 'Select a category';
     if (!businessCategory) newErrors.businessCategory = 'Required';
     if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)) {
       newErrors.location = 'Required';
@@ -775,9 +792,34 @@ export default function RegisterMerchant() {
 
     // TERMS
     if (!agreedToTerms) newErrors.terms = 'Accept terms';
+    if (!agreedToPrivacyConsent) newErrors.privacyConsent = 'Privacy consent is required';
 
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    if (!bankAccountName.trim()) newErrors.bankAccountName = 'Required';
+    if (!bankAccountNumber) newErrors.bankAccountNumber = 'Required';
+    if (!(/^\d+$/.test(bankAccountNumber) && bankAccountNumber === confirmBankAccountNumber)) {
+      newErrors.confirmBankAccountNumber = 'Account numbers must match';
+    }
+    if (!/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(bankIfsc)) newErrors.bankIfsc = 'Enter 4 letters, 0, then 6 letters or digits';
+
+    const stepFields = [
+      ['contactName', 'yearsInBusiness', 'branches', 'email', 'phoneNumber', 'introducedBy'],
+      ['businessName', 'businessCategory', 'description', 'pincode'],
+      ['location', ...Object.keys(timingErrors)],
+      [],
+      ['bankAccountName', 'bankAccountNumber', 'confirmBankAccountNumber', 'bankIfsc', 'terms', 'privacyConsent'],
+    ];
+    const relevantErrors = currentStep === undefined ? newErrors : Object.fromEntries(
+      Object.entries(newErrors).filter(([field]) => (stepFields[currentStep] || []).includes(field))
+    );
+    setErrors(relevantErrors);
+    if (currentStep === undefined && Object.keys(relevantErrors).length > 0) {
+      const firstInvalidStep = stepFields.findIndex(fields => fields.some(field => field in relevantErrors));
+      if (firstInvalidStep >= 0) {
+        setStep(firstInvalidStep);
+        scrollRef.current?.scrollTo({ y: 0, animated: false });
+      }
+    }
+    return Object.keys(relevantErrors).length === 0;
   };
 
 
@@ -790,6 +832,8 @@ export default function RegisterMerchant() {
       setPaymentError('Please accept the Terms & Conditions before selecting a pack and paying.');
       return;
     }
+    if (!agreedToPrivacyConsent) { setPaymentError('Please accept the Privacy Policy before continuing.'); return; }
+    if (selectedPlanId === 'FREE') { await handleRegister(); return; }
     if (Object.keys(timingErrors).length > 0) {
       setPaymentError(Object.values(timingErrors).join('\n'));
       return;
@@ -947,12 +991,13 @@ export default function RegisterMerchant() {
   const handleRegister = async (verifiedPayment?: NonNullable<typeof paymentDetails>) => {
     if (registrationPending.current) return;
     if (!validateForm()) {
-      if (verifiedPayment || paymentCompleted) setPaymentError('Payment received. Correct the highlighted fields, then retry registration without paying again.');
-      Alert.alert('Error', 'Please fill required fields');
+      setPaymentError(verifiedPayment || paymentCompleted
+        ? 'Payment received. Correct the highlighted fields, then retry registration without paying again.'
+        : 'Please correct the highlighted fields before completing registration.');
       return;
     }
     const registrationPayment = verifiedPayment ?? (paymentCompleted ? paymentDetails : null);
-    if (!registrationPayment?.razorpayPaymentId) {
+    if (selectedPlanId !== 'FREE' && !registrationPayment?.razorpayPaymentId) {
       Alert.alert('Payment Required', `Please pay the ${selectedPlan.name} pack fee before completing registration.`);
       return;
     }
@@ -1000,10 +1045,14 @@ export default function RegisterMerchant() {
       isSlotBookingEnabled,
       subscriptionPlan: selectedPlanId,
       joiningFee: JOINING_FEE_AMOUNT,
-      joiningFeePaid: true,
-      razorpayPaymentId: registrationPayment.razorpayPaymentId,
-      razorpayOrderId: registrationPayment.razorpayOrderId,
-      razorpaySignature: registrationPayment.razorpaySignature,
+      bankAccountName, bankAccountNumber, bankIfsc,
+      bankDetails: { accountHolderName: bankAccountName, accountNumber: bankAccountNumber, ifscCode: bankIfsc },
+      kycDocuments,
+      privacyConsent: agreedToPrivacyConsent,
+      joiningFeePaid: selectedPlanId !== 'FREE',
+      razorpayPaymentId: registrationPayment?.razorpayPaymentId ?? null,
+      razorpayOrderId: registrationPayment?.razorpayOrderId ?? null,
+      razorpaySignature: registrationPayment?.razorpaySignature ?? null,
     };
 
     try {
@@ -1135,14 +1184,125 @@ export default function RegisterMerchant() {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
         {/* Header */}
         <View style={styles.header}>
-          <TouchableOpacity onPress={handleBack} style={styles.backButton}>
+          <TouchableOpacity onPress={() => step > 0 ? setStep(step - 1) : handleBack()} style={styles.backButton}>
             <Ionicons name="arrow-back" size={24} color="#1A1A1A" />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Merchant Registration</Text>
           <View style={styles.placeholder} />
         </View>
 
-        <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+        <ScrollView ref={scrollRef} style={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          {step < 5 && <View style={styles.progressRow} accessibilityLabel={`Step ${step + 1} of 5`}>
+            {stepLabels.map((label, index) => (
+              <View key={label} style={styles.progressItem}>
+                {index > 0 && <View style={[styles.progressLineLeft, index <= step && styles.progressLineActive]} />}
+                {index < stepLabels.length - 1 && <View style={[styles.progressLineRight, index < step && styles.progressLineActive]} />}
+                <View style={[styles.progressCircle, index <= step && styles.progressCircleActive]}>
+                  {index < step ? <Ionicons name="checkmark" size={13} color="#FFF" /> : <Text style={[styles.progressNumber, index === step && styles.progressNumberActive]}>{index + 1}</Text>}
+                </View>
+                <Text style={[styles.progressLabel, index === step && styles.progressLabelActive]}>{label}</Text>
+              </View>
+            ))}
+          </View>}
+
+          {step < 5 && !!paymentError && <Text style={styles.errorText} accessibilityLiveRegion="polite">{paymentError}</Text>}
+
+          {step === 0 && (
+          <View style={styles.stepCard}>
+          {/* CONTACT DETAILS */}
+          <View style={styles.sectionHeader}>
+            <Ionicons name="person-outline" size={18} color="#FF8A00" />
+            <Text style={styles.sectionTitle}>Contact Details</Text>
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>Contact Name *</Text>
+            <TextInput
+              style={[styles.input, errors.contactName && styles.inputError]}
+              value={contactName}
+              onChangeText={setContactName}
+            />
+            {errors.contactName && <Text style={styles.errorText}>{errors.contactName}</Text>}
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>Years in Business *</Text>
+            <TextInput
+              style={[styles.input, errors.yearsInBusiness && styles.inputError]}
+              value={yearsInBusiness}
+              onChangeText={(text) => setYearsInBusiness(text.replace(/[^0-9]/g, '').slice(0, 3))}
+              keyboardType="number-pad"
+            />
+            {errors.yearsInBusiness && <Text style={styles.errorText}>{errors.yearsInBusiness}</Text>}
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>Branches *</Text>
+            <TextInput
+              style={[styles.input, errors.branches && styles.inputError]}
+              value={branches}
+              onChangeText={(text) => setBranches(text.replace(/[^0-9]/g, '').slice(0, 4))}
+              keyboardType="number-pad"
+            />
+            {errors.branches && <Text style={styles.errorText}>{errors.branches}</Text>}
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>Email</Text>
+            <TextInput
+              style={[styles.input, errors.email && styles.inputError]}
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+            />
+            {errors.email && <Text style={styles.errorText}>{errors.email}</Text>}
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>Phone Number *</Text>
+            <TextInput
+              style={[styles.input, styles.disabledInput]}
+              value={phoneNumber}
+              editable={false}
+            />
+            <Text style={styles.helperText}>Verified login number — read-only</Text>
+            {errors.phoneNumber && <Text style={styles.errorText}>{errors.phoneNumber}</Text>}
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>Address</Text>
+            <TextInput
+              style={styles.textArea}
+              value={address}
+              onChangeText={setAddress}
+              multiline
+            />
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>Referred By</Text>
+            <TextInput
+              style={[styles.input, errors.introducedBy && styles.inputError]}
+              value={introducedBy}
+              onChangeText={(text) => setIntroducedBy(text.replace(/[^0-9]/g, '').slice(0, 10))}
+              placeholder="Optional 10-digit phone number"
+              keyboardType="number-pad"
+              maxLength={10}
+              testID="register-merchant-introduced-by-input"
+            />
+            {errors.introducedBy && <Text style={styles.errorText}>{errors.introducedBy}</Text>}
+          </View>
+
+          </View>
+          )}
+          {step === 1 && (
+          <View style={styles.stepCard}>
+          {/* SHOP DETAILS */}
+          <View style={styles.sectionHeader}>
+            <Ionicons name="storefront-outline" size={18} color="#FF8A00" />
+            <Text style={styles.sectionTitle}>Shop Details</Text>
+          </View>
 
           {/* SHOP NAME */}
           <View style={styles.formGroup}>
@@ -1167,7 +1327,7 @@ export default function RegisterMerchant() {
             <TextInput
               style={styles.input}
               value={businessCategory}
-              onChangeText={setBusinessCategory}
+              onChangeText={(text) => { setBusinessCategory(text); setSelectedCategoryId(null); setSelectedProductIds([]); }}
               placeholder="Search categories..."
             />
           </View>
@@ -1369,6 +1529,16 @@ export default function RegisterMerchant() {
             )}
           </View>
 
+          </View>
+          )}
+          {step === 2 && (
+          <View style={styles.stepCard}>
+          {/* SHOP LOCATION */}
+          <View style={styles.sectionHeader}>
+            <Ionicons name="location-outline" size={18} color="#FF8A00" />
+            <Text style={styles.sectionTitle}>Shop Location</Text>
+          </View>
+
           {/* LOCATION */}
           <View style={styles.formGroup}>
             <Text style={styles.label}>Shop Location *</Text>
@@ -1404,16 +1574,7 @@ export default function RegisterMerchant() {
           </View>
 
 
-          {/* ADDRESS */}
-          <View style={styles.formGroup}>
-            <Text style={styles.label}>Address</Text>
-            <TextInput
-              style={styles.textArea}
-              value={address}
-              onChangeText={setAddress}
-              multiline
-            />
-          </View>
+          {errors.location && <Text style={styles.errorText}>{errors.location}</Text>}
 
           {/* SHOP IMAGES */}
           <View style={styles.formGroup}>
@@ -1587,7 +1748,17 @@ export default function RegisterMerchant() {
             {weekOff ? <Text style={styles.helperText}>Off: {weekOff}</Text> : null}
           </View>
 
-          {/* ROW 4: Offer */}
+          </View>
+          )}
+          {step === 3 && (
+          <View style={styles.stepCard}>
+          {/* OFFER MANAGEMENT */}
+          <View style={styles.sectionHeader}>
+            <Ionicons name="pricetag-outline" size={18} color="#FF8A00" />
+            <Text style={styles.sectionTitle}>Offer Management</Text>
+          </View>
+
+          {/* ROW 4: Discount */}
           <View style={styles.formGroup}>
             <Text style={styles.label}>Offer</Text>
             <TextInput
@@ -1626,27 +1797,53 @@ export default function RegisterMerchant() {
             {(isPickupEnabled || isSlotBookingEnabled) && <Text style={styles.helperText}>These features require the LAUNCH plan.</Text>}
           </View>
 
-          {/* TERMS */}
-          <View style={styles.row}>
-            <Switch
-              value={agreedToTerms}
-              onValueChange={setAgreedToTerms}
-              disabled={isPaying || isLoading}
-              testID="agree-terms-switch"
-            />
-            <Text style={{ marginLeft: 8, flex: 1, color: '#1A1A1A' }}>
-              I agree{' '}
-              <Text onPress={() => setShowTerms(true)} accessibilityRole="link" style={{ color: '#F58200', textDecorationLine: 'underline', fontWeight: '600' }} testID="merchant-registration-terms-link">Terms &amp; Conditions</Text>
-            </Text>
           </View>
-          {!agreedToTerms && (
-            <Text style={styles.helperText}>
-              Accept the Terms &amp; Conditions to select a growth pack and continue to payment.
-            </Text>
           )}
-
+          {step === 4 && (
+          <View style={styles.stepCard}>
+          <View style={styles.sectionHeader}><Ionicons name="card-outline" size={18} color="#FF8A00" /><Text style={styles.sectionTitle}>Bank Details & KYC</Text></View>
+          {[
+            { label: 'Name as per Bank Account', value: bankAccountName, change: setBankAccountName, error: errors.bankAccountName },
+            { label: 'Bank Account Number', value: bankAccountNumber, change: setBankAccountNumber, error: errors.bankAccountNumber },
+            { label: 'Confirm Bank Account Number', value: confirmBankAccountNumber, change: setConfirmBankAccountNumber, error: errors.confirmBankAccountNumber },
+            { label: 'Bank IFSC Code', value: bankIfsc, change: setBankIfsc, error: errors.bankIfsc },
+          ].map(field => <View style={styles.formGroup} key={field.label}><Text style={styles.label}>{field.label} *</Text><TextInput style={[styles.input, field.error && styles.inputError]} value={field.value} onChangeText={field.change} autoCapitalize={field.label.includes('IFSC') ? 'characters' : 'none'} editable={!isLoading && !isPaying} />{field.error && <Text style={styles.errorText}>{field.error}</Text>}</View>)}
+          <Text style={styles.label}>KYC Documents</Text>
+          {['Aadhaar Card Front', 'Aadhaar Card Back', 'PAN Card', 'Cancelled Cheque', 'Bank Passbook'].map(document => (
+            <View key={document} style={styles.formGroup}>
+              <Text style={styles.label}>{document}</Text>
+              {kycDocuments[document] ? (
+                <View>
+                  <Image source={{ uri: kycDocuments[document] }} style={styles.kycPreview} resizeMode="contain" accessibilityLabel={document + ' preview'} />
+                  <TouchableOpacity onPress={() => setKycDocuments(previous => { const updated = { ...previous }; delete updated[document]; return updated; })} accessibilityRole="button" accessibilityLabel={'Remove ' + document}>
+                    <Text style={styles.kycRemoveText}>Remove image</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+              <TouchableOpacity style={styles.imageButton} disabled={isLoading || isPaying} onPress={async () => {
+                try {
+                  const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.5, base64: true });
+                  if (result.canceled) return;
+                  const asset = result.assets[0];
+                  if (!asset?.base64) { Alert.alert('Image unavailable', 'Please choose the image again.'); return; }
+                  setKycDocuments(previous => ({ ...previous, [document]: 'data:image/jpeg;base64,' + asset.base64 }));
+                } catch {
+                  Alert.alert('Image unavailable', 'Unable to select the image. Please try again.');
+                }
+              }}><Text style={styles.imageButtonText}>{kycDocuments[document] ? 'Change' : 'Choose'} {document}</Text></TouchableOpacity>
+            </View>
+          ))}
+          <View style={styles.row}><Switch value={agreedToTerms} onValueChange={setAgreedToTerms} /><Text style={{ flex: 1 }}> I accept the <Text onPress={() => setShowTerms(true)} style={{ color: '#FF720D' }}>Terms & Conditions</Text></Text></View>
+          {errors.terms && <Text style={styles.errorText}>{errors.terms}</Text>}
+          <View style={styles.row}><Switch value={agreedToPrivacyConsent} onValueChange={setAgreedToPrivacyConsent} /><Text style={{ flex: 1 }}> I accept the <Text onPress={() => setShowPrivacy(true)} style={{ color: '#FF720D' }}>Privacy Policy</Text></Text></View>
+          {errors.privacyConsent && <Text style={styles.errorText}>{errors.privacyConsent}</Text>}
           <LegalDocumentModal visible={showTerms} onClose={() => setShowTerms(false)} title="Terms & Conditions" html={LEGAL_CONTENT.terms} />
+          <LegalDocumentModal visible={showPrivacy} onClose={() => setShowPrivacy(false)} title="Privacy Policy" html={LEGAL_CONTENT.privacy} />
 
+          </View>
+          )}
+          {step === 5 && (
+          <View style={styles.stepCard}>
           {/* JOINING FEE PAYMENT — Growth Pack Selector */}
           <View style={styles.sectionHeader}>
             <Ionicons name="rocket-outline" size={18} color="#FF8A00" />
@@ -1728,32 +1925,7 @@ export default function RegisterMerchant() {
           </View>
 
           <View style={styles.feeCard} testID="merchant-joining-fee-card">
-            {!paymentCompleted ? (
-              <TouchableOpacity
-                style={[styles.payFeeBtn, (!canInitiatePayment || isPaying) && styles.payFeeBtnDisabled]}
-                onPress={handlePayJoiningFee}
-                disabled={!canInitiatePayment || isPaying}
-                testID="pay-joining-fee-btn"
-              >
-                {isPaying ? (
-                  <ActivityIndicator color="#FFF" />
-                ) : (
-                  <>
-                    <Ionicons name="lock-closed-outline" size={18} color="#FFFFFF" />
-                    <Text style={styles.payFeeBtnText}>
-                      Pay {selectedPlan.name} ₹{selectedPlan.basePrice}/- + GST
-                    </Text>
-                  </>
-                )}
-              </TouchableOpacity>
-            ) : (
-              <View style={styles.paymentReceivedBanner} testID="payment-received-banner">
-                <Ionicons name="checkmark-circle" size={20} color="#0C8A4A" />
-                <Text style={styles.paymentReceivedText}>
-                  {isLoading ? 'Payment received. Completing registration...' : `${selectedPlan.name} pack payment received successfully`}
-                </Text>
-              </View>
-            )}
+            {paymentCompleted && <View style={styles.paymentReceivedBanner} testID="payment-received-banner"><Ionicons name="checkmark-circle" size={20} color="#0C8A4A" /><Text style={styles.paymentReceivedText}>{isLoading ? 'Payment received. Completing registration...' : `${selectedPlan.name} pack payment received successfully`}</Text></View>}
 
             {!!paymentError && (
               <View style={styles.paymentErrorBanner} testID="payment-error-banner">
@@ -1779,9 +1951,16 @@ export default function RegisterMerchant() {
           </TouchableOpacity>
           )}
 
+          </View>
+          )}
           <View style={{ height: 40 }} />
 
         </ScrollView>
+        <View style={styles.stepFooter}>
+          {step > 0 && <TouchableOpacity style={styles.stepBackButton} onPress={() => { setStep(step - 1); scrollRef.current?.scrollTo({ y: 0, animated: false }); }}><Text style={styles.stepBackText}>Back</Text></TouchableOpacity>}
+          {step < 5 && <TouchableOpacity style={styles.stepNextButton} onPress={() => { Keyboard.dismiss(); if (validateForm(step)) { setStep(step + 1); } scrollRef.current?.scrollTo({ y: 0, animated: false }); }} testID="merchant-step-continue"><Text style={styles.stepNextText}>Save & Continue</Text></TouchableOpacity>}
+          {step === 5 && !paymentCompleted && <TouchableOpacity style={[styles.stepNextButton, (isLoading || isPaying) && styles.payFeeBtnDisabled]} onPress={handlePayJoiningFee} disabled={isLoading || isPaying} testID="pay-joining-fee-btn">{isPaying || isLoading ? <ActivityIndicator color="#FFF" /> : <Text style={styles.stepNextText}>{selectedPlanId === 'FREE' ? 'Complete Registration' : `Pay ${selectedPlan.name} ?${selectedPlan.basePrice}/- + GST`}</Text>}</TouchableOpacity>}
+        </View>
       </KeyboardAvoidingView>
       {/* PRODUCT SELECTION POPUP */}
       {showProductModal && (

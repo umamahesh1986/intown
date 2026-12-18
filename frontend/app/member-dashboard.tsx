@@ -63,6 +63,7 @@ import { CATEGORY_ICON_MAP } from '../utils/categoryIconMap';
 import { FontStylesWithFallback } from '../utils/fonts';
 import { formatDistance } from '../utils/formatDistance';
 import { getSavingsPeriodTotals } from '../utils/savingsTotals';
+import { getCustomerCashWallet } from '../utils/commissionApi';
 import { refreshProfileImage as fetchProfileImage, pickPrimaryS3Url, setProfileImage as saveProfileImage } from '../utils/profileImage';
 import CommonBottomTabs from "../components/CommonBottomTabs";
 
@@ -228,6 +229,22 @@ export default function MemberDashboard() {
   });
   const [isTransactionsLoading, setIsTransactionsLoading] = useState(false);
   const [customerId, setCustomerId] = useState<string | null>(null);
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    setWalletBalance(null);
+    const loadWalletBalance = async () => {
+      try {
+        const id = customerId || (await AsyncStorage.getItem('customer_id')) || (await AsyncStorage.getItem('customerId')) || user?.id;
+        if (!id || !token) return;
+        const wallet = await getCustomerCashWallet(id, token);
+        const balance = wallet.availableBalance == null ? NaN : Number(wallet.availableBalance);
+        if (active && Number.isFinite(balance)) setWalletBalance(Math.max(0, balance));
+      } catch { if (active) setWalletBalance(null); }
+    };
+    void loadWalletBalance();
+    return () => { active = false; };
+  }, [customerId, token, user?.id]));
   const normalizeId = (value?: string | number | null) => {
     if (value == null) return null;
     const raw = String(value).trim();
@@ -920,12 +937,12 @@ export default function MemberDashboard() {
             onPress={() => router.push('/wallet')}
             testID="member-dashboard-wallet-link"
           >
-            <View style={styles.dashboardWalletIcon}><Ionicons name="wallet-outline" size={20} color="#FF8A00" /></View>
+            <View style={styles.dashboardWalletIcon}><Ionicons name="wallet-outline" size={20} color="#FF720D" /></View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.dashboardWalletTitle}>Wallet</Text>
-              <Text style={styles.dashboardWalletSubtitle}>View your balance and cashback</Text>
+              <Text style={styles.dashboardWalletTitle}>INTOWN WALLET</Text>
+              <Text style={styles.dashboardWalletBalance}>{walletBalance === null ? '—' : '₹' + walletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color="#A94800" />
+            <View style={styles.dashboardWalletButton}><Text style={styles.dashboardWalletButtonText}>View Wallet {'→'}</Text></View>
           </TouchableOpacity>
 
           {/* Membership Banner */}
@@ -2191,27 +2208,18 @@ const styles = StyleSheet.create({
   },
 
   dashboardWalletLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginHorizontal: 16,
-    marginTop: 12,
-    padding: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#FFE1BD',
-    backgroundColor: '#FFF',
+    flexDirection: 'row', alignItems: 'center', gap: 14, marginHorizontal: 12,
+    marginTop: 12, padding: 16, borderRadius: 16, borderWidth: 1,
+    borderColor: '#FFC99F', backgroundColor: '#FFF',
   },
   dashboardWalletIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-    backgroundColor: '#FFF2DF',
-    alignItems: 'center',
-    justifyContent: 'center',
+    width: 44, height: 44, borderRadius: 14, backgroundColor: '#FFF5EB',
+    alignItems: 'center', justifyContent: 'center',
   },
-  dashboardWalletTitle: { color: '#333', fontSize: 14, fontWeight: '700' },
-  dashboardWalletSubtitle: { color: '#777', fontSize: 11, marginTop: 3 },
+  dashboardWalletTitle: { color: '#061735', fontSize: 13, fontWeight: '500' },
+  dashboardWalletBalance: { color: '#061735', fontSize: 16, fontWeight: '700', marginTop: 3 },
+  dashboardWalletButton: { backgroundColor: '#FF720D', borderRadius: 24, paddingHorizontal: 15, paddingVertical: 9 },
+  dashboardWalletButtonText: { color: '#FFF', fontSize: 12, fontWeight: '700' },
 
   userPanel: {
     position: 'absolute',

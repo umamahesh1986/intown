@@ -337,6 +337,17 @@ export const registerMerchant = async (merchantData: any) => {
       weekOff: merchantData.weekOff || '',
       offer: merchantData.offer || '',
       specialOffers: merchantData.specialOffers || [],
+      bankAccountName: merchantData.bankAccountName,
+      bankAccountNumber: merchantData.bankAccountNumber,
+      bankIfsc: merchantData.bankIfsc,
+      bankDetails: merchantData.bankDetails,
+      kycDocuments: merchantData.kycDocuments || {},
+      privacyConsent: merchantData.privacyConsent,
+      joiningFee: merchantData.joiningFee,
+      joiningFeePaid: merchantData.joiningFeePaid,
+      razorpayPaymentId: merchantData.razorpayPaymentId,
+      razorpayOrderId: merchantData.razorpayOrderId,
+      razorpaySignature: merchantData.razorpaySignature,
     };
     
     

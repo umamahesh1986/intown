@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export type MerchantPlanId = 'START' | 'LAUNCH';
+export type MerchantPlanId = 'FREE' | 'START' | 'LAUNCH';
 
 export interface MerchantPlanFeature {
   label: string;
@@ -20,6 +20,7 @@ export const MERCHANT_GST_RATE = 0.18;
 
 // Single source of truth for merchant packs (registration + Privilege page + My Account)
 export const MERCHANT_PLANS: MerchantPlan[] = [
+  { id: 'FREE', name: 'FREE', basePrice: 0, tagline: 'Register your shop', features: [] },
   {
     id: 'START',
     name: 'START',
