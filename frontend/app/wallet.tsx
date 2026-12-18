@@ -1,4 +1,3 @@
-
 import React, { useCallback, useState } from "react";
 import {
   View,
@@ -9,57 +8,81 @@ import {
   ActivityIndicator,
   Alert,
 } from "react-native";
-import { useLocalSearchParams, useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { INTOWN_API_BASE } from "../utils/api";
 
 const WalletScreen = () => {
-  const params = useLocalSearchParams<{
-    walletToken?: string;
-    customerId?: string;
-  }>();
-
-  const walletToken = String(params.walletToken || "");
-  const customerId = String(params.customerId || "");
-
   const [balance, setBalance] = useState("0.00");
   const [transactions, setTransactions] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+
+  const [customerId, setCustomerId] = useState("");
 
   const baseUrl = INTOWN_API_BASE
     .replace(/\/+$/, "")
     .replace(/\/IN$/i, "");
 
-  const headers = {
-    Accept: "application/json",
-    Authorization: `Bearer ${walletToken}`,
-    customerId,
-  };
-
   const getWalletData = async () => {
-    if (!walletToken || !customerId) {
-      Alert.alert("Authentication Required", "Wallet token or customer ID is missing.");
-      return;
-    }
-
     try {
       setLoading(true);
 
-      const [walletResponse, transactionResponse] = await Promise.all([
-        fetch(
-          `${baseUrl}/IN/wallet/customers/${encodeURIComponent(customerId)}/wallet`,
-          { method: "GET", headers }
-        ),
-        fetch(
-          `${baseUrl}/IN/wallet/customers/${encodeURIComponent(customerId)}/payments`,
-          { method: "GET", headers }
-        ),
-      ]);
+      // Get saved wallet token and customer ID
+      const walletToken = await AsyncStorage.getItem("walletToken");
+      const savedCustomerId = await AsyncStorage.getItem("customerId");
 
-      const walletData = await walletResponse.json();
-      const transactionData = await transactionResponse.json();
+      console.log("WALLET TOKEN PRESENT:", !!walletToken);
+      console.log("CUSTOMER ID:", savedCustomerId);
+
+      if (!walletToken || !savedCustomerId) {
+        Alert.alert(
+          "Authentication Required",
+          "Wallet token or customer ID is missing."
+        );
+        return;
+      }
+
+      setCustomerId(savedCustomerId);
+
+      // API Headers
+      const headers = {
+        Accept: "application/json",
+        Authorization: `Bearer ${walletToken}`,
+      };
+
+      console.log("WALLET HEADERS:", {
+        Accept: "application/json",
+        Authorization: "Bearer [HIDDEN]",
+      });
+
+      // GET Wallet API
+      const walletUrl =
+        `${baseUrl}/IN/wallet/customers/${encodeURIComponent(savedCustomerId)}/wallet`;
+
+      console.log("WALLET API URL:", walletUrl);
+
+      const walletResponse = await fetch(walletUrl, {
+        method: "GET",
+        headers,
+      });
+
+      const walletText = await walletResponse.text();
+
+      console.log("WALLET STATUS:", walletResponse.status);
+      console.log("WALLET RESPONSE:", walletText);
+
+      let walletData: any;
+
+      try {
+        walletData = walletText ? JSON.parse(walletText) : {};
+      } catch {
+        throw new Error("Invalid wallet API response.");
+      }
 
       if (!walletResponse.ok) {
-        throw new Error(walletData?.message || "Unable to load wallet.");
+        throw new Error(
+          walletData?.message || "Unable to load wallet."
+        );
       }
 
       const wallet =
@@ -79,20 +102,54 @@ const WalletScreen = () => {
         setBalance(Number(amount).toFixed(2));
       }
 
+      // GET Payments API
+      const transactionUrl =
+        `${baseUrl}/IN/wallet/customers/${encodeURIComponent(savedCustomerId)}/payments`;
+
+      console.log("PAYMENTS API URL:", transactionUrl);
+
+      const transactionResponse = await fetch(transactionUrl, {
+        method: "GET",
+        headers,
+      });
+
+      const transactionText = await transactionResponse.text();
+
+      console.log("PAYMENTS STATUS:", transactionResponse.status);
+      console.log("PAYMENTS RESPONSE:", transactionText);
+
+      let transactionData: any;
+
+      try {
+        transactionData = transactionText
+          ? JSON.parse(transactionText)
+          : {};
+      } catch {
+        transactionData = {};
+      }
+
       if (transactionResponse.ok) {
-        const list =
-          Array.isArray(transactionData) ? transactionData :
-          Array.isArray(transactionData?.data) ? transactionData.data :
-          Array.isArray(transactionData?.payments) ? transactionData.payments :
-          Array.isArray(transactionData?.data?.payments) ? transactionData.data.payments :
-          [];
+        const list = Array.isArray(transactionData)
+          ? transactionData
+          : Array.isArray(transactionData?.data)
+          ? transactionData.data
+          : Array.isArray(transactionData?.payments)
+          ? transactionData.payments
+          : Array.isArray(transactionData?.data?.payments)
+          ? transactionData.data.payments
+          : [];
 
         setTransactions(list);
       } else {
         setTransactions([]);
       }
     } catch (error: any) {
-      Alert.alert("Wallet Error", error?.message || "Unable to load wallet.");
+      console.error("WALLET ERROR:", error);
+
+      Alert.alert(
+        "Wallet Error",
+        error?.message || "Unable to load wallet."
+      );
     } finally {
       setLoading(false);
     }
@@ -101,28 +158,42 @@ const WalletScreen = () => {
   useFocusEffect(
     useCallback(() => {
       getWalletData();
-    }, [walletToken, customerId])
+    }, [])
   );
 
   const formatDate = (value: string) => {
     if (!value) return "";
+
     const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+
+    return Number.isNaN(date.getTime())
+      ? value
+      : date.toLocaleString();
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.container}
+    >
       <Text style={styles.title}>My Wallet</Text>
-      <Text style={styles.subtitle}>Your cashback wallet</Text>
+
+      <Text style={styles.subtitle}>
+        Your cashback wallet
+      </Text>
 
       <View style={styles.balanceCard}>
-        <Text style={styles.balanceLabel}>Available Balance</Text>
+        <Text style={styles.balanceLabel}>
+          Available Balance
+        </Text>
+
         {loading ? (
           <ActivityIndicator color="#FFFFFF" size="large" />
         ) : (
-          <Text style={styles.balance}>₹{balance}</Text>
+          <Text style={styles.balance}>
+            ₹{balance}
+          </Text>
         )}
-        <Text style={styles.customerId}>Customer ID: {customerId}</Text>
       </View>
 
       <TouchableOpacity
@@ -136,15 +207,26 @@ const WalletScreen = () => {
       </TouchableOpacity>
 
       <View style={styles.historyHeader}>
-        <Text style={styles.historyTitle}>Transaction History</Text>
-        <Text style={styles.historyCount}>{transactions.length} transactions</Text>
+        <Text style={styles.historyTitle}>
+          Transaction History
+        </Text>
+
+        <Text style={styles.historyCount}>
+          {transactions.length} transactions
+        </Text>
       </View>
 
       {loading && transactions.length === 0 ? (
-        <ActivityIndicator color="#F58220" style={{ marginTop: 25 }} />
+        <ActivityIndicator
+          color="#F58220"
+          style={{ marginTop: 25 }}
+        />
       ) : transactions.length === 0 ? (
         <View style={styles.emptyCard}>
-          <Text style={styles.emptyTitle}>No Transactions Yet</Text>
+          <Text style={styles.emptyTitle}>
+            No Transactions Yet
+          </Text>
+
           <Text style={styles.emptyText}>
             Your wallet transactions will appear here.
           </Text>
@@ -164,7 +246,11 @@ const WalletScreen = () => {
             item?.type ??
             "Wallet Transaction";
 
-          const status = item?.status ?? item?.paymentStatus ?? "";
+          const status =
+            item?.status ??
+            item?.paymentStatus ??
+            "";
+
           const date =
             item?.createdAt ??
             item?.transactionDate ??
@@ -172,14 +258,26 @@ const WalletScreen = () => {
             "";
 
           return (
-            <View key={String(item?.paymentRef ?? item?.id ?? index)} style={styles.transactionCard}>
+            <View
+              key={String(item?.paymentRef ?? item?.id ?? index)}
+              style={styles.transactionCard}
+            >
               <View style={styles.transactionInfo}>
-                <Text style={styles.transactionTitle}>{String(title)}</Text>
-                <Text style={styles.transactionDate}>{formatDate(date)}</Text>
+                <Text style={styles.transactionTitle}>
+                  {String(title)}
+                </Text>
+
+                <Text style={styles.transactionDate}>
+                  {formatDate(date)}
+                </Text>
+
                 {!!status && (
-                  <Text style={styles.status}>{String(status)}</Text>
+                  <Text style={styles.status}>
+                    {String(status)}
+                  </Text>
                 )}
               </View>
+
               <Text style={styles.transactionAmount}>
                 ₹{Number(amount).toFixed(2)}
               </Text>
@@ -230,11 +328,6 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 38,
     fontWeight: "900",
-    marginTop: 12,
-  },
-  customerId: {
-    color: "#FFFFFF",
-    fontSize: 12,
     marginTop: 12,
   },
   refreshButton: {
