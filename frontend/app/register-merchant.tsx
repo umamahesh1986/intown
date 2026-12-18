@@ -101,6 +101,7 @@ export default function RegisterMerchant() {
   const [showPrivacy, setShowPrivacy] = useState(false);
   const [isPickupEnabled, setPickupEnabled] = useState(false);
   const [isSlotBookingEnabled, setSlotBookingEnabled] = useState(false);
+  const [isDeliveryEnabled, setDeliveryEnabled] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState<string | null>(null);
   const DAYS_OF_WEEK = ['None', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const [showSuccessPopup, setShowSuccessPopup] = useState(false);
@@ -564,6 +565,7 @@ export default function RegisterMerchant() {
         offer,
         isPickupEnabled,
         isSlotBookingEnabled,
+        isDeliveryEnabled,
       };
       await AsyncStorage.setItem(draftKey, JSON.stringify(draft));
     } catch (error) {
@@ -616,6 +618,7 @@ export default function RegisterMerchant() {
       setOffer(draft.offer ?? '');
       setPickupEnabled(draft.isPickupEnabled === true);
       setSlotBookingEnabled(draft.isSlotBookingEnabled === true);
+      setDeliveryEnabled(draft.isDeliveryEnabled === true);
       if (draft.isPickupEnabled === true || draft.isSlotBookingEnabled === true) setSelectedPlanId('LAUNCH');
     } catch (error) {
       console.error('Failed to restore merchant draft', error);
@@ -1043,6 +1046,7 @@ export default function RegisterMerchant() {
       offer,
       isPickupEnabled,
       isSlotBookingEnabled,
+      isDeliveryEnabled,
       subscriptionPlan: selectedPlanId,
       joiningFee: JOINING_FEE_AMOUNT,
       bankAccountName, bankAccountNumber, bankIfsc,
@@ -1775,6 +1779,7 @@ export default function RegisterMerchant() {
             {[
               { label: 'Pick @ shop is available', value: isPickupEnabled, setValue: setPickupEnabled, id: 'pickup' },
               { label: 'Book a slot is available', value: isSlotBookingEnabled, setValue: setSlotBookingEnabled, id: 'slot-booking' },
+              { label: 'Is delivery available?', value: isDeliveryEnabled, setValue: setDeliveryEnabled, id: 'delivery' },
             ].map((option) => (
               <TouchableOpacity
                 key={option.id}
@@ -1787,7 +1792,7 @@ export default function RegisterMerchant() {
                 onPress={() => {
                   const enabled = !option.value;
                   option.setValue(enabled);
-                  if (enabled) setSelectedPlanId('LAUNCH');
+                  if (enabled && option.id !== 'delivery') setSelectedPlanId('LAUNCH');
                 }}
               >
                 <Ionicons name={option.value ? 'checkbox' : 'square-outline'} size={24} color={option.value ? '#FF8A00' : '#64748B'} />

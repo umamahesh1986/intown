@@ -74,7 +74,7 @@ export default function LoginScreen() {
 
     setIsLoading(true);
     try {
-      const mobileNumber = `91${phone.replace(/\D/g, '').slice(-10)}`;
+      const mobileNumber = phone.replace(/\D/g, '').slice(-10);
       await sendOtpApi(mobileNumber);
       router.push(`/otp?phone=${phone}`);
     } catch (err: any) {

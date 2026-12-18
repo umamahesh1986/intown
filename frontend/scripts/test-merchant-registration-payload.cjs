@@ -27,7 +27,7 @@ const register = vm.runInNewContext(`${code}\nregister`, context);
     kycDocuments: { 'Aadhaar Card Front': 'data:image/jpeg;base64,dGVzdA==', 'PAN Card': 'data:image/jpeg;base64,dGVzdDI=' },
     privacyConsent: true, agreedToTerms: true, subscriptionPlan: 'START', joiningFee: 588.82,
     joiningFeePaid: true, razorpayPaymentId: 'pay_test', razorpayOrderId: 'order_test', razorpaySignature: 'sig_test',
-    isPickupEnabled: false, isSlotBookingEnabled: true, offer: 'Offer',
+    isPickupEnabled: false, isSlotBookingEnabled: true, isDeliveryEnabled: false, offer: 'Offer',
   };
   await register(input);
   for (const key of ['businessName', 'contactName', 'bankAccountName', 'bankAccountNumber', 'bankIfsc', 'bankDetails', 'kycDocuments', 'privacyConsent', 'agreedToTerms', 'subscriptionPlan', 'joiningFee', 'joiningFeePaid', 'razorpayPaymentId', 'razorpayOrderId', 'razorpaySignature', 'isPickupEnabled', 'isSlotBookingEnabled', 'offer']) {

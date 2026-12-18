@@ -60,6 +60,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // Clear ALL cached keys from AsyncStorage
       const keysToRemove = [
         'auth_token',
+        'wallet_session',
         'user_data',
         'customer_id',
         'merchant_id',

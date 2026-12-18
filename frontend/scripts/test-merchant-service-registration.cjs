@@ -18,11 +18,13 @@ const scope = { INTOWN_API_BASE: 'https://example.test/IN', referralNumber: () =
 vm.runInNewContext(code, scope);
 const register = vm.runInNewContext('registerMerchant', scope);
 (async () => {
-  await register({ isPickupEnabled: true, isSlotBookingEnabled: false });
+  await register({ isPickupEnabled: true, isSlotBookingEnabled: false, isDeliveryEnabled: true });
   assert.equal(payload.isPickupEnabled, true);
   assert.equal(payload.isSlotBookingEnabled, false);
-  await register({ isPickupEnabled: false, isSlotBookingEnabled: true });
+  assert.equal(payload.isDeliveryEnabled, true);
+  await register({ isPickupEnabled: false, isSlotBookingEnabled: true, isDeliveryEnabled: false });
   assert.equal(payload.isPickupEnabled, false);
   assert.equal(payload.isSlotBookingEnabled, true);
+  assert.equal(payload.isDeliveryEnabled, false);
   console.log('Merchant registration sends both selected service flags.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

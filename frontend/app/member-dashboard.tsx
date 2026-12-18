@@ -63,7 +63,7 @@ import { CATEGORY_ICON_MAP } from '../utils/categoryIconMap';
 import { FontStylesWithFallback } from '../utils/fonts';
 import { formatDistance } from '../utils/formatDistance';
 import { getSavingsPeriodTotals } from '../utils/savingsTotals';
-import { getCustomerCashWallet } from '../utils/commissionApi';
+import { getWalletDetails } from '../utils/walletApi';
 import { refreshProfileImage as fetchProfileImage, pickPrimaryS3Url, setProfileImage as saveProfileImage } from '../utils/profileImage';
 import CommonBottomTabs from "../components/CommonBottomTabs";
 
@@ -230,21 +230,21 @@ export default function MemberDashboard() {
   const [isTransactionsLoading, setIsTransactionsLoading] = useState(false);
   const [customerId, setCustomerId] = useState<string | null>(null);
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const [walletUnavailable, setWalletUnavailable] = useState(false);
   useFocusEffect(useCallback(() => {
     let active = true;
     setWalletBalance(null);
+    setWalletUnavailable(false);
     const loadWalletBalance = async () => {
       try {
-        const id = customerId || (await AsyncStorage.getItem('customer_id')) || (await AsyncStorage.getItem('customerId')) || user?.id;
-        if (!id || !token) return;
-        const wallet = await getCustomerCashWallet(id, token);
-        const balance = wallet.availableBalance == null ? NaN : Number(wallet.availableBalance);
-        if (active && Number.isFinite(balance)) setWalletBalance(Math.max(0, balance));
-      } catch { if (active) setWalletBalance(null); }
+        if (!user?.phone) return;
+        const wallet = await getWalletDetails(user.phone);
+        if (active) setWalletBalance(wallet.balance);
+      } catch { if (active) { setWalletBalance(null); setWalletUnavailable(true); } }
     };
     void loadWalletBalance();
     return () => { active = false; };
-  }, [customerId, token, user?.id]));
+  }, [user?.phone]));
   const normalizeId = (value?: string | number | null) => {
     if (value == null) return null;
     const raw = String(value).trim();
@@ -940,7 +940,7 @@ export default function MemberDashboard() {
             <View style={styles.dashboardWalletIcon}><Ionicons name="wallet-outline" size={20} color="#FF720D" /></View>
             <View style={{ flex: 1 }}>
               <Text style={styles.dashboardWalletTitle}>INTOWN WALLET</Text>
-              <Text style={styles.dashboardWalletBalance}>{walletBalance === null ? '—' : '₹' + walletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
+              <Text style={styles.dashboardWalletBalance}>{walletBalance === null ? (walletUnavailable ? 'Tap to access wallet' : '\u2014') : '₹' + walletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
             </View>
             <View style={styles.dashboardWalletButton}><Text style={styles.dashboardWalletButtonText}>View Wallet {'→'}</Text></View>
           </TouchableOpacity>
