@@ -638,8 +638,7 @@ export default function CommissionPaymentModal({
 
               </View>
 
-              {selectedPlanId !== null && <Animated.View style={[styles.estimatedCashback, { transform: [{ scale: cashbackPulse }] }]} accessibilityLiveRegion="polite"><Text style={styles.estimateLabel}>Estimated cashback (10%)</Text><Text style={styles.estimateValue}>{money(estimatedCashback)}</Text></Animated.View>}
-              {selectedPlanId !== null && <Text style={styles.estimateNote}>Estimate only; plan purchase and cashback are subject to confirmation.</Text>}
+             
               <View style={styles.summaryRows}>
                 <View style={styles.summaryRow}>
                   <View style={styles.summaryLeft}>
