@@ -931,20 +931,6 @@ export default function MemberDashboard() {
 
           </View>
 
-          <TouchableOpacity
-            style={styles.dashboardWalletLink}
-            accessibilityRole="button"
-            onPress={() => router.push('/wallet')}
-            testID="member-dashboard-wallet-link"
-          >
-            <View style={styles.dashboardWalletIcon}><Ionicons name="wallet-outline" size={20} color="#FF720D" /></View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.dashboardWalletTitle}>INTOWN WALLET</Text>
-              <Text style={styles.dashboardWalletBalance}>{walletBalance === null ? (walletUnavailable ? 'Tap to access wallet' : '\u2014') : '₹' + walletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
-            </View>
-            <View style={styles.dashboardWalletButton}><Text style={styles.dashboardWalletButtonText}>View Wallet {'→'}</Text></View>
-          </TouchableOpacity>
-
           {/* Membership Banner */}
           {/* <View style={styles.membershipBanner}>
             <Ionicons name="ribbon-outline" size={18} color="#FF8C00" />
@@ -1039,6 +1025,20 @@ export default function MemberDashboard() {
               )}
             </View>
           </TouchableWithoutFeedback>
+
+          <TouchableOpacity
+            style={styles.dashboardWalletLink}
+            accessibilityRole="button"
+            onPress={() => router.push('/wallet')}
+            testID="member-dashboard-wallet-link"
+          >
+            <View style={styles.dashboardWalletIcon}><Ionicons name="wallet-outline" size={20} color="#FF720D" /></View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.dashboardWalletTitle}>INTOWN WALLET</Text>
+              <Text style={styles.dashboardWalletBalance}>{walletBalance === null ? (walletUnavailable ? 'Tap to access wallet' : '\u2014') : '₹' + walletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
+            </View>
+            <View style={styles.dashboardWalletButton}><Text style={styles.dashboardWalletButtonText}>View Wallet {'→'}</Text></View>
+          </TouchableOpacity>
 
           {/* ===== MEMBER CAROUSEL ===== */}
           {/* <View style={styles.carouselWrapper}>

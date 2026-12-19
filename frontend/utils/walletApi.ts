@@ -23,12 +23,119 @@ export async function authenticateWallet(mobileNumber: string, otpCode: string) 
   return data;
 }
 
-export async function getWalletSession(phone: string): Promise<WalletSession> {
+async function readWalletSession(phone: string): Promise<WalletSession> {
   const raw = await AsyncStorage.getItem(SESSION_KEY);
   const session = raw ? JSON.parse(raw) as WalletSession : null;
   if (!session || !phone || phoneKey(session.mobileNumber || '') !== phoneKey(phone) || !session.walletToken || !session.customerId || !Number.isFinite(Date.parse(session.expiresAt)) || Date.parse(session.expiresAt) <= Date.now()) {
     throw Object.assign(new Error('Verify your phone number to access your wallet.'), { code: 'WALLET_AUTH_REQUIRED' });
   }
+  return session;
+}
+
+export interface WalletPaymentPreview {
+  merchantId: number;
+  billAmount: number;
+  walletAmount: number;
+  upiAmount: number;
+  cashback: number;
+  customerTier: string;
+}
+
+export async function previewWalletPayment(
+  phone: string,
+  request: Pick<WalletPaymentPreview, 'merchantId' | 'billAmount' | 'walletAmount'>,
+): Promise<WalletPaymentPreview> {
+  const session = await readWalletSession(phone);
+  const response = await fetch(`${INTOWN_API_BASE}/wallet/payments/preview`, {
+    method: 'POST',
+    headers: {
+      Accept: '*/*',
+      Authorization: `Bearer ${session.walletToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(request),
+  });
+  if (response.status === 401 || response.status === 403) {
+    throw Object.assign(new Error('Verify your phone number to access your wallet.'), { code: 'WALLET_AUTH_REQUIRED' });
+  }
+  if (!response.ok) throw new Error('Unable to preview payment.');
+  const data = await response.json();
+  if (data?.merchantId !== request.merchantId || data.billAmount !== request.billAmount ||
+      data.walletAmount !== request.walletAmount || !Number.isFinite(data.cashback) ||
+      data.cashback < 0 || !Number.isFinite(data.upiAmount) || data.upiAmount < 0 ||
+      typeof data.customerTier !== 'string') {
+    throw new Error('Invalid wallet payment preview.');
+  }
+  return data;
+}
+
+// Serialize allocations so simultaneous checkouts in this app cannot read the same counter.
+let keyQueue = Promise.resolve();
+export function nextWalletPaymentKey(): Promise<string> {
+  const allocation = keyQueue.then(async () => {
+    const storageKey = 'wallet_payment_sequence';
+    const saved = await AsyncStorage.getItem(storageKey);
+    const sequence = saved ? JSON.parse(saved) : { start: Math.floor(Math.random() * 1000000), count: 0 };
+    if (sequence.count >= 1000000) throw new Error('Payment key limit reached.');
+    const suffix = (sequence.start + sequence.count) % 1000000;
+    await AsyncStorage.setItem(storageKey, JSON.stringify({ ...sequence, count: sequence.count + 1 }));
+    return 'in_idm_' + String(suffix).padStart(6, '0');
+  });
+  keyQueue = allocation.then(() => undefined, () => undefined);
+  return allocation;
+}
+
+export function walletPaymentRequest(preview: WalletPaymentPreview) {
+  return {
+    merchantId: preview.merchantId,
+    billAmount: preview.billAmount,
+    walletAmount: preview.walletAmount,
+    expectedUpiAmount: preview.upiAmount,
+    expectedCashback: preview.cashback,
+  };
+}
+
+interface PendingWalletPayment {
+  paymentRef: string;
+  status: 'PENDING_PAYTM';
+  billAmount: number;
+  walletAmount: number;
+  upiAmount: number;
+  cashback: number;
+  paytm: { mid: string | null; orderId: string; txnToken: string; amount: number };
+}
+
+export async function createWalletPayment(
+  phone: string,
+  request: ReturnType<typeof walletPaymentRequest>,
+  key: string,
+): Promise<PendingWalletPayment> {
+  const session = await readWalletSession(phone);
+  const response = await fetch(`${INTOWN_API_BASE}/wallet/payments`, {
+    method: 'POST',
+    headers: {
+      Accept: '*/*',
+      Authorization: `Bearer ${session.walletToken}`,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': key,
+    },
+    body: JSON.stringify(request),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(data?.message || 'Unable to create wallet payment.');
+  const paytm = data?.paytm;
+  if (data?.status !== 'PENDING_PAYTM' || !data.paymentRef ||
+      !paytm?.orderId || !paytm.txnToken || !(paytm.amount > 0) ||
+      paytm.amount !== data.upiAmount || data.upiAmount !== request.expectedUpiAmount ||
+      data.billAmount !== request.billAmount || data.walletAmount !== request.walletAmount ||
+      data.cashback !== request.expectedCashback) {
+    throw new Error('Paytm checkout unavailable. Check payment status before retrying.');
+  }
+  return data;
+}
+
+export async function getWalletSession(phone: string): Promise<WalletSession> {
+  const session = await readWalletSession(phone);
   const response = await fetch(`${INTOWN_API_BASE}/wallet/auth/me`, {
     headers: { Accept: 'application/json', Authorization: `Bearer ${session.walletToken}` },
   });
