@@ -4,11 +4,11 @@ import { INTOWN_API_BASE, IS_PRODUCTION_API } from './api';
 const PAYTM_BACKEND_BASE_URL = INTOWN_API_BASE.replace(/\/IN\/?$/, '');
 
 const STAGING_MID = 'htVxwo06435735153732';
+const MERCHANT_NAME = 'INTOWN';
 
-const PAYTM_MID = (
-  process.env.EXPO_PUBLIC_PAYTM_MID ||
-  (!IS_PRODUCTION_API ? STAGING_MID : '')
-).trim();
+const PAYTM_MID = IS_PRODUCTION_API
+  ? (process.env.EXPO_PUBLIC_PAYTM_MID || '').trim()
+  : STAGING_MID;
 
 export interface PaytmInitiateResponse {
   head?: Record<string, unknown>;
@@ -43,7 +43,8 @@ declare global {
   }
 }
 
-export const getPaytmMid = (): string => PAYTM_MID;
+export const getPaytmMid = (responseMid?: string | null): string =>
+  IS_PRODUCTION_API ? responseMid?.trim() || PAYTM_MID : STAGING_MID;
 
 export const getPaytmCheckoutHost = (): string =>
   IS_PRODUCTION_API
@@ -112,6 +113,31 @@ export const initiatePaytmPayment = async (
   };
 };
 
+export async function resolvePaytmToken(
+  paytm: { orderId: string; amount: number; txnToken: string },
+  customerId: string | number,
+  expiredToken?: string,
+) {
+  if (!expiredToken && !paytm.txnToken.startsWith('sandbox-')) return paytm.txnToken;
+  if (IS_PRODUCTION_API) {
+    if (paytm.txnToken.startsWith('sandbox-') || paytm.txnToken === expiredToken) {
+      throw new Error('The wallet server must issue a new Paytm transaction token.');
+    }
+    return paytm.txnToken;
+  }
+  const { txnToken } = await initiatePaytmPayment(paytm.orderId, customerId, paytm.amount);
+  if (txnToken.startsWith('sandbox-') || txnToken === expiredToken) {
+    throw new Error('The staging server must return a fresh Paytm transaction token.');
+  }
+  return txnToken;
+}
+
+export class PaytmSessionExpired extends Error {
+  constructor() {
+    super('Paytm session expired. Tap Continue to Payment to retry.');
+  }
+}
+
 const getCheckoutScriptUrl = (mid: string) =>
   `${getPaytmCheckoutHost()}/merchantpgpui/checkoutjs/merchants/${mid}.js`;
 
@@ -147,12 +173,40 @@ const loadPaytmCheckoutScript = (mid: string): Promise<void> => {
     script.dataset.paytmCheckout = mid;
 
     script.onload = () => resolve();
-    script.onerror = () =>
+    script.onerror = () => {
+      script.remove();
       reject(new Error('Unable to load Paytm CheckoutJS.'));
+    };
 
     document.body.appendChild(script);
   });
 };
+
+async function waitForPaytmCheckout() {
+  // The merchant script can expose only onLoad while the SDK downloads.
+  const ready = () => {
+    const sdk = window.Paytm?.CheckoutJS;
+    return typeof sdk?.init === 'function' && typeof sdk.invoke === 'function'
+      ? sdk : undefined;
+  };
+  const loaded = ready();
+  if (loaded) return loaded;
+  return new Promise<NonNullable<ReturnType<typeof ready>>>((resolve, reject) => {
+    const check = () => {
+      const sdk = ready();
+      if (!sdk) return;
+      clearInterval(poll);
+      clearTimeout(timeout);
+      resolve(sdk);
+    };
+    const poll = setInterval(check, 100);
+    const timeout = setTimeout(() => {
+      clearInterval(poll);
+      reject(new Error('Paytm checkout did not finish loading. Please retry.'));
+    }, 15000);
+    window.Paytm?.CheckoutJS?.onLoad?.(check);
+  });
+}
 
 export const invokePaytmJsCheckout = async (
   mid: string,
@@ -162,11 +216,7 @@ export const invokePaytmJsCheckout = async (
 ): Promise<PaytmCheckoutResult> => {
   await loadPaytmCheckoutScript(mid);
 
-  const checkout = window.Paytm?.CheckoutJS;
-
-  if (!checkout) {
-    throw new Error('Paytm CheckoutJS could not be initialized.');
-  }
+  const checkout = await waitForPaytmCheckout();
 
   return new Promise<PaytmCheckoutResult>((resolve, reject) => {
     let completed = false;
@@ -178,10 +228,10 @@ export const invokePaytmJsCheckout = async (
       resolve(data || {});
     };
 
-    const finishError = (message: string) => {
+    const finishError = (message: string | Error) => {
       if (completed) return;
       completed = true;
-      reject(new Error(message));
+      reject(typeof message === 'string' ? new Error(message) : message);
     };
 
     const config = {
@@ -195,6 +245,7 @@ export const invokePaytmJsCheckout = async (
       },
       merchant: {
         mid,
+        name: MERCHANT_NAME,
         redirect: false,
       },
       handler: {
@@ -210,7 +261,7 @@ export const invokePaytmJsCheckout = async (
           }
 
           if (eventName === 'SESSION_EXPIRED') {
-            finishError('Paytm payment session expired. Please try again.');
+            finishError(new PaytmSessionExpired());
           }
         },
       },
@@ -246,6 +297,7 @@ export const createPaytmJsCheckoutScript = (
     },
     merchant: {
       mid,
+      name: MERCHANT_NAME,
       redirect: false,
     },
   });
@@ -269,11 +321,6 @@ export const createPaytmJsCheckoutScript = (
 
           var config = ${config};
 
-          config.merchant = {
-            mid: '${mid}',
-            redirect: false
-          };
-
           config.handler = {
             transactionStatus: function(data) {
               console.log('PAYTM TRANSACTION STATUS:', data);
@@ -288,7 +335,7 @@ export const createPaytmJsCheckoutScript = (
               }
 
               if (eventName === 'SESSION_EXPIRED') {
-                sendMessage('error', 'Paytm payment session expired.');
+                sendMessage('sessionExpired', null);
               }
             }
           };
@@ -315,12 +362,34 @@ export const createPaytmJsCheckoutScript = (
         }
       }
 
+      function waitForCheckout() {
+        var finished = false;
+        var poll, timeout;
+        function check() {
+          var sdk = window.Paytm && window.Paytm.CheckoutJS;
+          if (finished || !sdk || typeof sdk.init !== 'function' || typeof sdk.invoke !== 'function') return;
+          finished = true;
+          clearInterval(poll);
+          clearTimeout(timeout);
+          startPaytm();
+        }
+        poll = setInterval(check, 100);
+        timeout = setTimeout(function () {
+          finished = true;
+          clearInterval(poll);
+          sendMessage('error', 'Paytm checkout did not finish loading. Please retry.');
+        }, 15000);
+        check();
+        var sdk = window.Paytm && window.Paytm.CheckoutJS;
+        if (!finished && sdk && typeof sdk.onLoad === 'function') sdk.onLoad(check);
+      }
+
       if (window.Paytm && window.Paytm.CheckoutJS) {
-        startPaytm();
+        waitForCheckout();
       } else {
         var script = document.createElement('script');
         script.src = '${getCheckoutScriptUrl(mid)}';
-        script.onload = startPaytm;
+        script.onload = waitForCheckout;
         script.onerror = function () {
           sendMessage('error', 'Unable to load Paytm CheckoutJS.');
         };

@@ -18,18 +18,21 @@ import { WebView } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
 import { getPlans } from '../utils/api';
 import { useAuthStore } from '../store/authStore';
-import { getWalletDetails } from '../utils/walletApi';
 import {
-  DirectBillPaymentPreview,
-  previewDirectBillPayment,
-} from '../utils/commissionApi';
+  createWalletPayment,
+  getWalletDetails,
+  nextWalletPaymentKey,
+  previewWalletPayment,
+  walletPaymentRequest,
+  type WalletPaymentPreview,
+} from '../utils/walletApi';
 import {
   createPaytmJsCheckoutScript,
-  createPaytmOrderId,
   getPaytmCheckoutHost,
   getPaytmMid,
-  initiatePaytmPayment,
   invokePaytmJsCheckout,
+  PaytmSessionExpired,
+  resolvePaytmToken,
 } from '../utils/paytmPayment';
 
 type PaytmJsCheckoutResult = {
@@ -47,6 +50,8 @@ interface Props {
   customerId?: string | number;
   merchantName?: string;
 }
+
+const MIN_BILL = 100;
 
 const money = (value: number) =>
   `₹${value.toLocaleString('en-IN', {
@@ -92,19 +97,23 @@ export default function CommissionPaymentModal({
     { id: 4, name: 'INtown Max', duration: 'Year', price: 99 },
   ];
   const [customerPlans, setCustomerPlans] = useState<Array<{ id: number; name: string; duration: string; price: number }>>(fallbackPlans);
-  useEffect(() => {
-    if (!visible) return;
-    let active = true;
-    getPlans().then(data => {
-      if (active) { const plans = Array.isArray(data) ? data.filter((plan: any) => plan && Number.isFinite(Number(plan.price))).slice(0, 3) : []; setCustomerPlans(plans.length ? plans : fallbackPlans); }
-    }).catch(() => { if (active) setCustomerPlans(fallbackPlans); });
-    return () => { active = false; };
-  }, [visible]);
   const { width } = useWindowDimensions();
   const compact = width < 380;
 
   const [selectedPlanId, setSelectedPlanId] = useState<number | null>(null);
+  useEffect(() => {
+    if (!visible) setSelectedPlanId(null);
+  }, [visible]);
   const [amount, setAmount] = useState('');
+  const [billEntered, setBillEntered] = useState(false);
+  const [editingWallet, setEditingWallet] = useState(false);
+  useEffect(() => {
+    if (!visible) {
+      setAmount('');
+      setBillEntered(false);
+      setEditingWallet(false);
+    }
+  }, [visible]);
   const [walletEnabled, setWalletEnabled] = useState(false);
   const [walletAmountInput, setWalletAmountInput] = useState('');
   const [wallet, setWallet] = useState<{ availableBalance: number } | null>(null);
@@ -112,8 +121,30 @@ export default function CommissionPaymentModal({
   const [walletLoadFailed, setWalletLoadFailed] = useState(false);
   const [walletRetry, setWalletRetry] = useState(0);
   const [preview, setPreview] =
-    useState<DirectBillPaymentPreview | null>(null);
+    useState<WalletPaymentPreview | null>(null);
   const [error, setError] = useState('');
+  const tier = preview?.customerTier.trim().toUpperCase();
+  const showCustomerPlans = visible && !!tier && tier !== 'SUBSCRIBED';
+  const [plansLoaded, setPlansLoaded] = useState(false);
+
+  useEffect(() => {
+    if (!visible) {
+      setPlansLoaded(false);
+      return;
+    }
+    if (!showCustomerPlans || plansLoaded) return;
+    let active = true;
+    getPlans().then(data => {
+      if (!active) return;
+      const plans = Array.isArray(data)
+        ? data.filter(plan => plan && Number.isFinite(Number(plan.price))).slice(0, 3)
+        : [];
+      setCustomerPlans(plans.length ? plans : fallbackPlans);
+      setPlansLoaded(true);
+    });
+    return () => { active = false; };
+  }, [visible, showCustomerPlans, plansLoaded]);
+
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewAttempt, setPreviewAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -126,18 +157,17 @@ export default function CommissionPaymentModal({
     useRef<((result: PaytmJsCheckoutResult) => void) | null>(null);
   const checkoutReject =
     useRef<((error: Error) => void) | null>(null);
-  const checkoutWebViewRef = useRef<WebView>(null);
+  const submitting = useRef(false);
+  const attempt = useRef<{ fingerprint: string; key: string; expiredToken?: string } | null>(null);
   const requestId = useRef(0);
 
   const amountValue = Number(amount.replace(/,/g, ''));
   const enteredWalletAmount = Number(walletAmountInput || 0);
-  const estimatedCashback = Number.isFinite(amountValue) && amountValue > 0
-    ? Math.round(amountValue * 10) / 100 : 0;
 
 
   const validAmount =
     Number.isFinite(amountValue) &&
-    amountValue >= 1 &&
+    amountValue >= MIN_BILL &&
     /^\d+(\.\d{1,2})?$/.test(amount.trim());
 
   const validWalletAmount =
@@ -148,6 +178,15 @@ export default function CommissionPaymentModal({
       (Number.isFinite(amountValue) ? amountValue : 0);
 
   const walletAmount = walletEnabled ? enteredWalletAmount : 0;
+  // Done and blur commit immediately. Otherwise wait for a short typing pause.
+  useEffect(() => {
+    if (!visible || !validAmount || billEntered) return;
+    const timer = setTimeout(() => setBillEntered(true), 220);
+    return () => clearTimeout(timer);
+  }, [visible, amount, validAmount, billEntered]);
+
+  const previewReady = billEntered && validAmount &&
+    (!walletEnabled || (!editingWallet && validWalletAmount));
 
   const maxWalletAmount = Math.min(
     wallet?.availableBalance || 0,
@@ -196,56 +235,49 @@ export default function CommissionPaymentModal({
     setPreview(null);
     setPreviewLoading(false);
 
+    const phone = user?.phone;
     if (
+      !phone ||
       !visible ||
       !token ||
       !customerId ||
       !merchantId ||
-      !validAmount ||
-      (walletEnabled && !validWalletAmount)
+      !previewReady
     ) {
       return;
     }
 
     setPreviewLoading(true);
-    const timer = setTimeout(() => {
-      previewDirectBillPayment(
-        {
-          customerId: Number(customerId),
-          merchantId: Number(merchantId),
-          totalBillAmount: amountValue,
-          walletAmountToUse: walletAmount,
-        },
-        token,
-      )
-        .then(data => {
-          if (requestId.current === id) {
-            setPreview(data);
-            setPreviewLoading(false);
-            setError('');
-          }
-        })
-        .catch(e => {
-          if (requestId.current === id) {
-            setPreviewLoading(false);
-            setError('Payment service is unavailable. Tap Continue to Payment to retry.');
-          }
-        });
-    }, 350);
+    previewWalletPayment(phone, {
+      merchantId: Number(merchantId),
+      billAmount: amountValue,
+      walletAmount,
+    })
+      .then(data => {
+        if (requestId.current === id) {
+          setPreview(data);
+          setPreviewLoading(false);
+          setError('');
+        }
+      })
+      .catch(e => {
+        if (requestId.current === id) {
+          setPreviewLoading(false);
+          setError(e?.code === 'WALLET_AUTH_REQUIRED' ? 'Verify your phone number to access your wallet.' : 'Payment service is unavailable. Tap Continue to Payment to retry.');
+        }
+      });
 
-    return () => clearTimeout(timer);
+    return () => { requestId.current++; };
   }, [
     visible,
     token,
     customerId,
     merchantId,
-    amount,
     amountValue,
-    validAmount,
-    walletEnabled,
+    previewReady,
     walletAmount,
-    validWalletAmount,
     previewAttempt,
+    user?.phone,
   ]);
 
   const handleWalletToggle = () => {
@@ -262,12 +294,20 @@ export default function CommissionPaymentModal({
     }).start();
 
     if (!nextValue) {
+      setEditingWallet(false);
       setWalletAmountInput('');
     }
   };
 
   const pay = async () => {
-    if (!token || !customerId || !merchantId) {
+    if (submitting.current) return;
+    const phone = user?.phone;
+    if (!billEntered || editingWallet) {
+      setBillEntered(true);
+      setEditingWallet(false);
+      return;
+    }
+    if (!phone || !token || !customerId || !merchantId) {
       setError(
         'Customer or merchant details are missing. Please sign in again.',
       );
@@ -289,12 +329,8 @@ export default function CommissionPaymentModal({
       return;
     }
 
-    if (walletEnabled && walletAmount > 0) {
-      setError('Wallet payments are not available yet. Turn off Cashback Wallet to continue.');
-      return;
-    }
-
-    if (!preview) {
+    if (!preview || preview.billAmount !== amountValue ||
+        preview.walletAmount !== walletAmount || preview.merchantId !== Number(merchantId)) {
       if (previewLoading) {
         setError('Calculating payment details. Please wait.');
       } else {
@@ -304,22 +340,29 @@ export default function CommissionPaymentModal({
       return;
     }
 
+    if (preview.upiAmount <= 0) {
+      setError('Use less wallet balance to leave an amount payable by Paytm.');
+      return;
+    }
+
+    submitting.current = true;
     setBusy(true);
     setError('');
+    let checkoutToken: string | undefined;
 
     try {
-      const payableAmount = preview.upiAmountToPay;
-      const orderId = createPaytmOrderId(Number(merchantId));
+      const request = walletPaymentRequest(preview);
+      const fingerprint = JSON.stringify([phone, customerId, request]);
+      if (attempt.current?.fingerprint !== fingerprint) {
+        attempt.current = { fingerprint, key: await nextWalletPaymentKey() };
+      }
+      const payment = await createWalletPayment(phone, request, attempt.current.key);
+      const { orderId, amount: payableAmount } = payment.paytm;
+      const txnToken = await resolvePaytmToken(payment.paytm, customerId, attempt.current.expiredToken);
+      checkoutToken = txnToken;
+      const mid = getPaytmMid(payment.paytm.mid);
 
-      const initiation = await initiatePaytmPayment(
-        orderId,
-        customerId,
-        payableAmount,
-      );
-
-      const mid = initiation.mid || getPaytmMid();
-
-      if (!mid) {
+      if (!/^[a-zA-Z0-9_-]+$/.test(mid)) {
         throw new Error(
           'Paytm MID is not configured. Set EXPO_PUBLIC_PAYTM_MID.',
         );
@@ -330,7 +373,7 @@ export default function CommissionPaymentModal({
           ? await invokePaytmJsCheckout(
               mid,
               orderId,
-              initiation.txnToken,
+              txnToken,
               payableAmount,
             )
           : await new Promise<PaytmJsCheckoutResult>(
@@ -342,7 +385,7 @@ export default function CommissionPaymentModal({
                   createPaytmJsCheckoutScript(
                     mid,
                     orderId,
-                    initiation.txnToken,
+                    txnToken,
                     payableAmount,
                   ),
                 );
@@ -351,30 +394,29 @@ export default function CommissionPaymentModal({
 
       if (
         result?.STATUS !== 'TXN_SUCCESS' ||
-        (result?.ORDERID && result.ORDERID !== orderId)
+        result.ORDERID !== orderId
       ) {
         throw new Error(
           result?.RESPMSG || 'Paytm payment was not successful.',
         );
       }
 
-      onSuccess(
-        amountValue,
-        preview.customerCashbackAmount || 0,
-        'Paytm',
-      );
-
+      attempt.current = null;
+      onSuccess(payment.billAmount, payment.cashback, 'Paytm');
       Alert.alert(
-        'Payment status received',
-        'Paytm returned a successful checkout status. Ensure the backend verifies the transaction before marking the bill paid or crediting cashback.',
+        'Payment submitted',
+        `Paytm reported success. Final confirmation is pending. Reference: ${payment.paymentRef}`,
       );
-
       onClose();
     } catch (e: any) {
+      if (e instanceof PaytmSessionExpired && attempt.current) {
+        attempt.current.expiredToken = checkoutToken;
+      }
       const message = e?.message || 'Unable to start payment.';
       setError(message);
       Alert.alert('Payment failed', message);
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };
@@ -393,9 +435,10 @@ export default function CommissionPaymentModal({
         checkoutResolve.current = null;
         checkoutReject.current = null;
         setCheckoutScript(null);
-      } else if (payload.type === 'error') {
+      } else if (payload.type === 'error' || payload.type === 'sessionExpired') {
         checkoutReject.current?.(
-          new Error(String(payload.data || 'Paytm Checkout failed.')),
+          payload.type === 'sessionExpired' ? new PaytmSessionExpired() :
+            new Error(String(payload.data || 'Paytm Checkout failed.')),
         );
         checkoutResolve.current = null;
         checkoutReject.current = null;
@@ -429,7 +472,7 @@ export default function CommissionPaymentModal({
       transparent
       animationType="slide"
       statusBarTranslucent
-      onRequestClose={onClose}
+      onRequestClose={() => { if (!submitting.current) onClose(); }}
     >
       <View style={styles.backdrop}>
         <View style={[styles.modalCard, { maxWidth: 390 }]}>
@@ -475,13 +518,13 @@ export default function CommissionPaymentModal({
             contentContainerStyle={styles.scrollContent}
           >
             <View style={styles.planWalletGroup}>
-            <View style={styles.planSection}>
-              <View style={styles.planHeader}><Text style={styles.planTitle}><Text style={styles.planDot}>{'\u2022'}</Text>  Customer Plan</Text><Text style={styles.planHint}>Select plan • Double Cashback</Text></View>
+            {showCustomerPlans && <View style={styles.planSection}>
+              <View style={styles.planHeader}><Text style={styles.planTitle}><Text style={styles.planDot}>{'\u2022'}</Text>  Customer Plan</Text><Text style={styles.planHint}>Select plan</Text></View>
               <View style={styles.planRow}>{customerPlans.map(plan => {
                 const selected = selectedPlanId === plan.id;
-                return <TouchableOpacity key={plan.id} style={[styles.planOption, selected && styles.planOptionSelected]} accessibilityRole="radio" accessibilityLabel={plan.name + ' ' + plan.duration} accessibilityState={{ selected, disabled: busy }} disabled={busy} onPress={() => setSelectedPlanId(plan.id)} testID={`customer-plan-${plan.id}`}><Text style={[styles.planDuration, selected && styles.planDurationSelected]}>{plan.duration || plan.name}</Text><Text style={styles.planPrice}>{money(Number(plan.price))}</Text></TouchableOpacity>;
+                return <TouchableOpacity key={plan.id} style={[styles.planOption, selected && styles.planOptionSelected]} accessibilityRole="button" accessibilityLabel={plan.name + ' ' + plan.duration} accessibilityState={{ selected, disabled: busy }} disabled={busy} onPress={() => setSelectedPlanId(selected ? null : plan.id)} testID={`customer-plan-${plan.id}`}><Text style={[styles.planDuration, selected && styles.planDurationSelected]}>{plan.duration || plan.name}</Text><Text style={styles.planPrice}>{money(Number(plan.price))}</Text></TouchableOpacity>;
               })}</View>
-            </View>
+            </View>}
 
             {/* CASHBACK WALLET */}
             <View style={styles.walletCard}>
@@ -542,6 +585,7 @@ export default function CommissionPaymentModal({
 
                     <TouchableOpacity
                       onPress={() => {
+                        setEditingWallet(false);
                         setWalletAmountInput(
                           maxWalletAmount > 0
                             ? String(maxWalletAmount)
@@ -560,8 +604,11 @@ export default function CommissionPaymentModal({
 
                     <TextInput
                       value={walletAmountInput}
+                      onBlur={() => setEditingWallet(false)}
+                      onSubmitEditing={() => setEditingWallet(false)}
                       onChangeText={value => {
                         if (/^\d*\.?\d{0,2}$/.test(value)) {
+                          setEditingWallet(true);
                           setWalletAmountInput(value);
                           setError('');
                         }
@@ -602,8 +649,12 @@ export default function CommissionPaymentModal({
 
                   <TextInput
                     value={amount}
+                    returnKeyType="done"
+                    onBlur={() => setBillEntered(true)}
+                    onSubmitEditing={() => setBillEntered(true)}
                     onChangeText={value => {
                       if (/^\d*\.?\d{0,2}$/.test(value)) {
+                        setBillEntered(false);
                         setAmount(value);
                         setError('');
                       }
@@ -617,12 +668,17 @@ export default function CommissionPaymentModal({
                     selectionColor="#EF781A"
                   />
                 </View>
+                {billEntered && amount !== '' && !validAmount && (
+                  <Text style={styles.inputHint}>Enter a bill of at least {money(MIN_BILL)}.</Text>
+                )}
               </View>
             </View>
 
               <View accessibilityLiveRegion="polite" style={styles.estimatedCashback}>
-                <View style={{ flex: 1 }}><Text style={styles.estimateLabel}>Cashback to wallet</Text><Text style={{ color: '#557967', fontSize: 11, marginTop: 4 }}>10% of your total bill</Text></View>
-                <SlidingCashbackAmount value={estimatedCashback} />
+                <View style={{ flex: 1 }}><Text style={styles.estimateLabel}>Cashback to wallet</Text></View>
+                {preview ? <SlidingCashbackAmount value={preview.cashback} /> : (
+                  <Text style={styles.estimateLabel}>{previewLoading ? 'Calculating...' : '\u2014'}</Text>
+                )}
               </View>
 
             {/* PAYMENT SUMMARY */}
@@ -687,22 +743,19 @@ export default function CommissionPaymentModal({
             {checkoutScript && Platform.OS !== 'web' && (
               <View style={styles.checkoutWebView}>
                 <WebView
-                  source={{ uri: getPaytmCheckoutHost() }}
-                  ref={checkoutWebViewRef}
+                  source={{
+                    baseUrl: getPaytmCheckoutHost() + '/',
+                    html: `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body><script>${checkoutScript.replace(/<\//g, '<\\/')}</script></body>`,
+                  }}
                   originWhitelist={['*']}
                   javaScriptEnabled
                   domStorageEnabled
                   thirdPartyCookiesEnabled
                   sharedCookiesEnabled
                   allowsInlineMediaPlayback
-                  mixedContentMode="always"
+                  mixedContentMode="never"
                   onMessage={event =>
                     handleCheckoutMessage(event.nativeEvent.data)
-                  }
-                  onLoadEnd={() =>
-                    checkoutWebViewRef.current?.injectJavaScript(
-                      checkoutScript,
-                    )
                   }
                   onError={event =>
                     handleCheckoutError(
@@ -724,7 +777,7 @@ export default function CommissionPaymentModal({
             {/* PAY BUTTON */}
             <TouchableOpacity
               onPress={() => void pay()}
-              disabled={!canPay}
+              disabled={!canPay || previewLoading}
               activeOpacity={0.85}
               style={[styles.payButton, !canPay && styles.disabled]}
               testID="pay-bill-button"
@@ -742,7 +795,7 @@ export default function CommissionPaymentModal({
                   </View>
 
                   <Text style={styles.payButtonText}>
-                    Continue to Payment
+                    {validAmount && !preview && !error ? (previewLoading ? 'Calculating...' : 'Preview Payment') : 'Continue to Payment'}
                   </Text>
 
                   <Ionicons

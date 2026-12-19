@@ -175,18 +175,6 @@ async function commissionRequest<T>(
   }
 }
 
-export function previewDirectBillPayment(
-  request: DirectBillPaymentRequest,
-  token: string,
-) {
-  return commissionRequest<DirectBillPaymentPreview>(
-    'bill-payments/preview',
-    token,
-    'POST',
-    request,
-  );
-}
-
 export function initiateDirectBillPayment(
   request: InitiateDirectBillPaymentRequest,
   token: string,
