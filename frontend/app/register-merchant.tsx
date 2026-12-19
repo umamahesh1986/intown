@@ -35,6 +35,7 @@ import { styles } from '../styles/register-merchant.styles';
 import { MERCHANT_PLANS, MERCHANT_GST_RATE, MerchantPlanId, setMerchantPlan } from '../utils/merchantPlans';
 import { loadRazorpayWebScript, openRazorpayWeb } from '../utils/razorpayWeb';
 import { validateBreakTimes } from '../utils/businessTimings';
+import { getMerchantDiscountSlabs, updateMerchantDiscountSlabs } from '../utils/commissionApi';
 import { LEGAL_CONTENT } from '../utils/legalContent';
 import { LegalDocumentModal } from '../components/LegalDocumentModal';
 
@@ -57,7 +58,7 @@ export default function RegisterMerchant() {
     returnTo?: string;
   }>();
   const returnTo = params.returnTo ?? '/login';
-  const { setUserType, user } = useAuthStore();
+  const { setUserType, user, token } = useAuthStore();
   const draftKey = 'register_merchant_draft';
 
   /* ================= ORIGINAL STATES (UNCHANGED) ================= */
@@ -92,7 +93,10 @@ export default function RegisterMerchant() {
   const [breakEndAt, setBreakEndAt] = useState('');
   const timingErrors = validateBreakTimes(openAt, closeAt, breakStartAt, breakEndAt);
   const [weekOff, setWeekOff] = useState('');
-  const [offer, setOffer] = useState('');
+  const [discountSlabs, setDiscountSlabs] = useState(['2', '3', '5', '10']);
+  const [editedDiscountSlabs, setEditedDiscountSlabs] = useState<number[]>([]);
+  const [activeDiscountSlab, setActiveDiscountSlab] = useState<number | null>(null);
+  const [showDiscountSlabDetails, setShowDiscountSlabDetails] = useState(false);
   const [bankAccountName, setBankAccountName] = useState('');
   const [bankAccountNumber, setBankAccountNumber] = useState('');
   const [confirmBankAccountNumber, setConfirmBankAccountNumber] = useState('');
@@ -560,7 +564,8 @@ export default function RegisterMerchant() {
         breakStartAt,
         breakEndAt,
         weekOff,
-        offer,
+        discountSlabs,
+        editedDiscountSlabs,
         isPickupEnabled,
         isSlotBookingEnabled,
         isDeliveryEnabled,
@@ -613,7 +618,12 @@ export default function RegisterMerchant() {
       setBreakStartAt(draft.breakStartAt ?? '');
       setBreakEndAt(draft.breakEndAt ?? '');
       setWeekOff(draft.weekOff ?? '');
-      setOffer(draft.offer ?? '');
+      setDiscountSlabs(Array.isArray(draft.discountSlabs) && draft.discountSlabs.length === 4
+        ? draft.discountSlabs.map((value: unknown) => String(value))
+        : ['2', '3', '5', '10']);
+      setEditedDiscountSlabs(Array.isArray(draft.editedDiscountSlabs)
+        ? draft.editedDiscountSlabs.filter((index: unknown) => Number.isInteger(index) && Number(index) >= 0 && Number(index) < 4)
+        : []);
       setPickupEnabled(draft.isPickupEnabled === true);
       setSlotBookingEnabled(draft.isSlotBookingEnabled === true);
       setDeliveryEnabled(draft.isDeliveryEnabled === true);
@@ -794,6 +804,13 @@ export default function RegisterMerchant() {
     // TERMS
     if (!agreedToTerms) newErrors.terms = 'Accept terms';
 
+    const slabValues = discountSlabs.map(value => Number(value));
+    if (discountSlabs.some(value => !/^\d+(\.\d{1,2})?$/.test(value)) || slabValues.some(value => !Number.isFinite(value) || value < 1 || value > 50)) {
+      newErrors.discountSlabs = 'Enter each discount from 1.00% to 50.00%, with up to two decimal places.';
+    } else if (slabValues.some((value, index) => index > 0 && value < slabValues[index - 1])) {
+      newErrors.discountSlabs = 'Discounts must stay the same or increase with each bill range.';
+    }
+
     if (!bankAccountName.trim()) newErrors.bankAccountName = 'Required';
     if (!bankAccountNumber) newErrors.bankAccountNumber = 'Required';
     if (!(/^\d+$/.test(bankAccountNumber) && bankAccountNumber === confirmBankAccountNumber)) {
@@ -805,7 +822,7 @@ export default function RegisterMerchant() {
       ['contactName', 'email', 'phoneNumber', 'introducedBy'],
       ['businessName', 'businessCategory', 'description', 'pincode', 'yearsInBusiness', 'branches'],
       ['location', ...Object.keys(timingErrors)],
-      [],
+      ['discountSlabs'],
       ['bankAccountName', 'bankAccountNumber', 'confirmBankAccountNumber', 'bankIfsc', 'terms'],
     ];
     const relevantErrors = currentStep === undefined ? newErrors : Object.fromEntries(
@@ -1039,7 +1056,12 @@ export default function RegisterMerchant() {
       breakStartAt,
       breakEndAt,
       weekOff,
-      offer,
+      ...(editedDiscountSlabs.length > 0 ? {
+        slabs: editedDiscountSlabs.map(index => ({
+          slabCode: `SLAB_${index + 1}`,
+          discountPercent: Number(discountSlabs[index]),
+        })),
+      } : {}),
       isPickupEnabled,
       isSlotBookingEnabled,
       isDeliveryEnabled,
@@ -1071,6 +1093,31 @@ export default function RegisterMerchant() {
         response?.intownId ??
         response?.data?.intownId ??
         null;
+      let discountSaveWarning = false;
+      if (merchantId) {
+        if (!token) {
+          discountSaveWarning = true;
+        } else {
+          try {
+            await getMerchantDiscountSlabs(merchantId, token);
+            if (editedDiscountSlabs.length > 0) {
+              await updateMerchantDiscountSlabs(
+                merchantId,
+                editedDiscountSlabs.map(index => ({
+                  slabCode: `SLAB_${index + 1}` as 'SLAB_1' | 'SLAB_2' | 'SLAB_3' | 'SLAB_4',
+                  discountPercent: Number(discountSlabs[index]),
+                })),
+                token,
+              );
+            }
+          } catch (error) {
+            console.error('Could not save merchant discount slabs', error);
+            discountSaveWarning = true;
+          }
+        }
+      } else {
+        discountSaveWarning = true;
+      }
       if (merchantId) {
         await AsyncStorage.setItem('merchant_id', String(merchantId));
       }
@@ -1100,7 +1147,7 @@ export default function RegisterMerchant() {
       }
 
       const popupMessage = `Your merchant account has been created successfully!\nMerchant ID: ${merchantId ?? 'N/A'
-        }`;
+        }${discountSaveWarning ? '\n\nDiscount slabs could not be saved. Please save them from Account after signing in.' : ''}`;
       const referralMessage = registrationReferralMessage(response);
       setSuccessMessage(referralMessage ? `${popupMessage}\n\n${referralMessage}` : popupMessage);
       useINCoinsStore.getState().clear();
@@ -1729,18 +1776,97 @@ export default function RegisterMerchant() {
             <Text style={styles.sectionTitle}>Offer Management</Text>
           </View>
 
-          {/* ROW 4: Discount */}
+          {/* DISCOUNT SLABS */}
           <View style={styles.formGroup}>
-            <Text style={styles.label}>Offer</Text>
-            <TextInput
-              style={styles.textArea}
-              value={offer}
-              onChangeText={setOffer}
-              multiline
-              placeholder="e.g. 10 off on weekdays, Buy 1 Get 1 Free..."
-              placeholderTextColor="#999"
-            />
+            <Text style={styles.label}>Discount slabs</Text>
+            <View style={{ marginTop: 6, flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-start', gap: 3 }}>
+            {[
+              { code: 'SLAB_1', range: '₹100.00 – ₹1,000.00', example: '₹1,000 bill → ₹20 discount → merchant gets ₹980' },
+              { code: 'SLAB_2', range: '₹1,000.01 – ₹5,000.00', example: '₹1,100 bill → ₹33 discount → merchant gets ₹1,067' },
+              { code: 'SLAB_3', range: '₹5,000.01 – ₹10,000.00', example: '₹6,000 bill → ₹300 discount → merchant gets ₹5,700' },
+              { code: 'SLAB_4', range: '₹10,000.01 and above', example: '₹12,000 bill → ₹1,200 discount → merchant gets ₹10,800' },
+            ].map((slab, index) => (
+              <TouchableOpacity
+                key={slab.code}
+                style={{ width: '22.5%', maxWidth: 90, minHeight: 58, padding: 4, marginBottom: 8, borderRadius: 8, borderWidth: 1, borderColor: '#FDBA74', backgroundColor: '#FFF1E6', elevation: 1, justifyContent: 'center', flexGrow: 0, flexShrink: 0 }}
+                onPress={() => {
+                  setActiveDiscountSlab(index);
+                  setShowDiscountSlabDetails(true);
+                  setEditedDiscountSlabs(previous => previous.includes(index) ? previous : [...previous, index].sort((a, b) => a - b));
+                }}
+                disabled={isLoading || isPaying || paymentCompleted}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: activeDiscountSlab === index }}
+                accessibilityLabel={`${slab.code.replace('_', ' ')}, ${slab.range}, ${discountSlabs[index]} percent`}
+                testID={`merchant-radio-discount-${slab.code.toLowerCase()}`}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 3 }}>
+                  <Ionicons name={activeDiscountSlab === index ? 'radio-button-on' : 'radio-button-off'} size={15} color={activeDiscountSlab === index ? '#16A34A' : '#DC2626'} />
+                  <Text style={[styles.label, { color: '#7C2D12', fontWeight: '700', fontSize: 9, marginBottom: 0, marginLeft: 3 }]}>{slab.code.replace('_', ' ')}</Text>
+                </View>
+                <Text style={{ color: '#C2410C', fontSize: 12, fontWeight: '700', textAlign: 'center' }}>{discountSlabs[index]}%</Text>
+              </TouchableOpacity>
+            ))}
+            </View>
+            {!!errors.discountSlabs && <Text style={styles.errorText}>{errors.discountSlabs}</Text>}
           </View>
+
+          <Modal
+            visible={showDiscountSlabDetails}
+            transparent
+            animationType="fade"
+            onRequestClose={() => setShowDiscountSlabDetails(false)}
+          >
+            <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.55)', justifyContent: 'center', padding: 22 }}>
+              <View style={{ backgroundColor: '#FFFFFF', borderRadius: 16, padding: 20 }}>
+                {activeDiscountSlab !== null && (() => {
+                  const details = [
+                    { code: 'SLAB_1', range: '₹100.00 – ₹1,000.00', example: '₹1,000 bill → ₹20 discount → merchant gets ₹980' },
+                    { code: 'SLAB_2', range: '₹1,000.01 – ₹5,000.00', example: '₹1,100 bill → ₹33 discount → merchant gets ₹1,067' },
+                    { code: 'SLAB_3', range: '₹5,000.01 – ₹10,000.00', example: '₹6,000 bill → ₹300 discount → merchant gets ₹5,700' },
+                    { code: 'SLAB_4', range: '₹10,000.01 and above', example: '₹12,000 bill → ₹1,200 discount → merchant gets ₹10,800' },
+                  ][activeDiscountSlab];
+                  return (
+                    <>
+                      <Text style={[styles.sectionTitle, { marginBottom: 8 }]}>{details.code.replace('_', ' ')} details</Text>
+                      <Text style={styles.label}>Bill amount range</Text>
+                      <Text style={[styles.helperText, { marginBottom: 14 }]}>{details.range}</Text>
+                      <Text style={styles.label}>Reference example</Text>
+                      <Text style={[styles.helperText, { marginBottom: 14 }]}>{details.example}</Text>
+                      <Text style={styles.label}>Your discount percentage</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 }}>
+                        <TextInput
+                          style={[styles.input, { flex: 1 }]}
+                          value={discountSlabs[activeDiscountSlab]}
+                          onChangeText={value => {
+                            const selectedIndex = activeDiscountSlab;
+                            if (selectedIndex === null) return;
+                            setDiscountSlabs(previous => previous.map((item, itemIndex) => itemIndex === selectedIndex ? value.replace(/[^0-9.]/g, '').slice(0, 5) : item));
+                            setEditedDiscountSlabs(previous => previous.includes(selectedIndex) ? previous : [...previous, selectedIndex].sort((a, b) => a - b));
+                          }}
+                          keyboardType="decimal-pad"
+                          editable={!isLoading && !isPaying && !paymentCompleted}
+                          placeholder="Enter 1.00 to 50.00"
+                          placeholderTextColor="#999"
+                          accessibilityLabel={`${details.code.replace('_', ' ')} discount percentage`}
+                          testID={`merchant-input-discount-${details.code.toLowerCase()}`}
+                        />
+                        <Text style={styles.label}>%</Text>
+                      </View>
+                      {!!errors.discountSlabs && <Text style={[styles.errorText, { marginTop: 8 }]}>{errors.discountSlabs}</Text>}
+                      <TouchableOpacity
+                        style={{ backgroundColor: '#FF8A00', borderRadius: 10, paddingVertical: 12, alignItems: 'center', marginTop: 18 }}
+                        onPress={() => setShowDiscountSlabDetails(false)}
+                        testID="merchant-close-discount-details"
+                      >
+                        <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Done</Text>
+                      </TouchableOpacity>
+                    </>
+                  );
+                })()}
+              </View>
+            </View>
+          </Modal>
 
           <View style={styles.formGroup}>
             {[

@@ -50,6 +50,11 @@ export const getPaytmCheckoutHost = (): string =>
     ? 'https://secure.paytmpayments.com'
     : 'https://securestage.paytmpayments.com';
 
+export const isPaytmStaging = (): boolean => !IS_PRODUCTION_API;
+
+export const getPaytmCallbackUrl = (orderId: string): string =>
+  `${getPaytmCheckoutHost()}/theia/paytmCallback?ORDER_ID=${encodeURIComponent(orderId)}`;
+
 export const createPaytmOrderId = (merchantId: number): string => {
   return `INTOWN_${merchantId}_${Date.now()}`;
 };
@@ -250,84 +255,48 @@ export const createPaytmJsCheckoutScript = (
     },
   });
 
-  return `
-    (function () {
-      function sendMessage(type, data) {
-        if (window.ReactNativeWebView) {
-          window.ReactNativeWebView.postMessage(
-            JSON.stringify({ type: type, data: data })
-          );
-        }
-      }
-
-      function startPaytm() {
-        try {
-          if (!window.Paytm || !window.Paytm.CheckoutJS) {
-            sendMessage('error', 'Paytm CheckoutJS not available.');
-            return;
-          }
-
-          var config = ${config};
-
-          config.merchant = {
-            mid: '${mid}',
-            redirect: false
-          };
-
-          config.handler = {
-            transactionStatus: function(data) {
-              console.log('PAYTM TRANSACTION STATUS:', data);
-              sendMessage('transactionStatus', data || {});
-            },
-
-            notifyMerchant: function(eventName, data) {
-              console.log('PAYTM EVENT:', eventName, data);
-
-              if (eventName === 'APP_CLOSED') {
-                sendMessage('error', 'Paytm payment window was closed.');
-              }
-
-              if (eventName === 'SESSION_EXPIRED') {
-                sendMessage('error', 'Paytm payment session expired.');
-              }
-            }
-          };
-
-          window.Paytm.CheckoutJS.init(config)
-            .then(function () {
-              window.Paytm.CheckoutJS.invoke();
-            })
-            .catch(function (error) {
-              sendMessage(
-                'error',
-                error && error.message
-                  ? error.message
-                  : 'Paytm Checkout initialization failed.'
-              );
-            });
-        } catch (error) {
-          sendMessage(
-            'error',
-            error && error.message
-              ? error.message
-              : 'Paytm Checkout failed.'
-          );
-        }
-      }
-
-      if (window.Paytm && window.Paytm.CheckoutJS) {
-        startPaytm();
-      } else {
-        var script = document.createElement('script');
-        script.src = '${getCheckoutScriptUrl(mid)}';
-        script.onload = startPaytm;
-        script.onerror = function () {
-          sendMessage('error', 'Unable to load Paytm CheckoutJS.');
-        };
-        document.head.appendChild(script);
-      }
-    })();
-
-    true;
-  `;
+  return [
+    '(function () {',
+    '  function sendMessage(type, data) {',
+    '    if (window.ReactNativeWebView) {',
+    '      window.ReactNativeWebView.postMessage(JSON.stringify({ type: type, data: data }));',
+    '    }',
+    '  }',
+    '  function startPaytm() {',
+    '    try {',
+    "      if (!window.Paytm || !window.Paytm.CheckoutJS) { sendMessage('error', 'Paytm CheckoutJS not available.'); return; }",
+    '      var config = ' + config + ';',
+    '      config.merchant = { mid: ' + JSON.stringify(mid) + ', redirect: false };',
+    '      config.handler = {',
+    '        transactionStatus: function(data) {',
+    "          console.log('PAYTM TRANSACTION STATUS:', data);",
+    "          sendMessage('transactionStatus', data || {});",
+    '        },',
+    '        notifyMerchant: function(eventName, data) {',
+    "          console.log('PAYTM EVENT:', eventName, data);",
+    "          if (eventName === 'APP_CLOSED') sendMessage('error', 'Paytm payment window was closed.');",
+    "          if (eventName === 'SESSION_EXPIRED') sendMessage('error', 'Paytm payment session expired.');",
+    '        }',
+    '      };',
+    '      window.Paytm.CheckoutJS.init(config).then(function () {',
+    '        window.Paytm.CheckoutJS.invoke();',
+    '      }).catch(function (error) {',
+    "        sendMessage('error', error && error.message ? error.message : 'Paytm Checkout initialization failed.');",
+    '      });',
+    '    } catch (error) {',
+    "      sendMessage('error', error && error.message ? error.message : 'Paytm Checkout failed.');",
+    '    }',
+    '  }',
+    '  if (window.Paytm && window.Paytm.CheckoutJS) {',
+    '    startPaytm();',
+    '  } else {',
+    "    var script = document.createElement('script');",
+    '    script.src = ' + JSON.stringify(getCheckoutScriptUrl(mid)) + ';',
+    '    script.onload = startPaytm;',
+    "    script.onerror = function () { sendMessage('error', 'Unable to load Paytm CheckoutJS.'); };",
+    '    document.head.appendChild(script);',
+    '  }',
+    '})();',
+    'true;',
+  ].join('\n');
 };

@@ -6,7 +6,6 @@ type WalletSession = { mobileNumber: string; walletToken: string; customerId: st
 const phoneKey = (phone: string) => phone.replace(/\D/g, '').slice(-10);
 
 export async function clearWalletSession() { await AsyncStorage.removeItem(SESSION_KEY); }
-
 export async function authenticateWallet(mobileNumber: string, otpCode: string) {
   await clearWalletSession();
   const walletMobileNumber = phoneKey(mobileNumber);

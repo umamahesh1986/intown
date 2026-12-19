@@ -314,6 +314,9 @@ export const registerMerchant = async (merchantData: any) => {
       breakStartAt: merchantData.breakStartAt || '',
       breakEndAt: merchantData.breakEndAt || '',
       weekOff: merchantData.weekOff || '',
+      ...(Array.isArray(merchantData.slabs) && merchantData.slabs.length > 0
+        ? { slabs: merchantData.slabs }
+        : {}),
       offer: merchantData.offer || '',
       specialOffers: merchantData.specialOffers || [],
       bankAccountName: merchantData.bankAccountName,

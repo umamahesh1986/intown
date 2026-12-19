@@ -382,7 +382,7 @@ export default function PaymentModal({
         paymentMid,
         initiation.txnToken,
         finalPaidAmount.toFixed(2),
-        getPaytmCallbackUrl(),
+        getPaytmCallbackUrl(orderId),
         isPaytmStaging(),
         false,
         `paytm${paymentMid}`,

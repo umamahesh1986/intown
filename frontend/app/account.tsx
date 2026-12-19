@@ -28,7 +28,7 @@ const DISCOUNT_SLAB_RANGES: {
   minAmount: number;
   maxAmount: number | null;
 }[] = [
-  { slabCode: 'SLAB_1', minAmount: 0.01, maxAmount: 1000 },
+  { slabCode: 'SLAB_1', minAmount: 100, maxAmount: 1000 },
   { slabCode: 'SLAB_2', minAmount: 1000.01, maxAmount: 5000 },
   { slabCode: 'SLAB_3', minAmount: 5000.01, maxAmount: 10000 },
   { slabCode: 'SLAB_4', minAmount: 10000.01, maxAmount: null },
@@ -116,8 +116,13 @@ export default function Account() {
 
   const saveDiscountSlab = async (slabCode: DiscountSlabCode) => {
     const discountPercent = Number(discountDrafts[slabCode]);
-    if (!Number.isFinite(discountPercent) || discountPercent < 1 || discountPercent > 50) {
-      setDiscountSaveError(`Enter a discount from 1% to 50% for ${slabCode.replace('_', ' ')}.`);
+    const slabValues = DISCOUNT_SLAB_RANGES.map(slab => Number(discountDrafts[slab.slabCode]));
+    if (DISCOUNT_SLAB_RANGES.some(slab => !/^\d+(\.\d{1,2})?$/.test(discountDrafts[slab.slabCode] ?? '') || !Number.isFinite(Number(discountDrafts[slab.slabCode])) || Number(discountDrafts[slab.slabCode]) < 1 || Number(discountDrafts[slab.slabCode]) > 50)) {
+      setDiscountSaveError('Enter each discount from 1.00% to 50.00%, with up to two decimal places.');
+      return;
+    }
+    if (slabValues.some((value, index) => index > 0 && value < slabValues[index - 1])) {
+      setDiscountSaveError('Discounts must stay the same or increase across bill ranges.');
       return;
     }
     if (Number(savedDiscountDrafts[slabCode]) === discountPercent) return;
@@ -1557,7 +1562,7 @@ export default function Account() {
             {/* DISCOUNT */}
             <View style={styles.card} testID="account-discount-card">
               <Text style={styles.sectionTitle}>Discount</Text>
-              <Text style={styles.fieldHint}>Set a discount percentage for each bill range (1%–50%). Changes save automatically when you leave a field and apply to future bills.</Text>
+              <Text style={styles.fieldHint}>Set a discount from 1.00% to 50.00% for each bill range. Select Save slab to apply a change to new bills. The selected rate applies to the full bill, including split wallet and UPI payments.</Text>
               {discountLoading && <ActivityIndicator color="#FF7900" style={{ marginBottom: 12 }} />}
               {!!discountError && (
                 <View style={styles.fieldGroup}>
@@ -1584,7 +1589,6 @@ export default function Account() {
                           setDiscountDrafts(previous => ({ ...previous, [slab.slabCode]: value.replace(/[^0-9.]/g, '').slice(0, 6) }));
                         }}
                         editable={!discountLoading && !savingDiscountSlab}
-                        onBlur={() => void saveDiscountSlab(slab.slabCode)}
                         keyboardType="decimal-pad"
                         placeholder="Enter discount"
                         placeholderTextColor="#999"
@@ -1593,6 +1597,14 @@ export default function Account() {
                       />
                       <Text style={styles.discountSuffix}>%</Text>
                     </View>
+                    <TouchableOpacity
+                      style={[styles.offerImageBtn, { alignSelf: 'flex-start', marginTop: 8 }, (discountLoading || savingDiscountSlab || Number(discountDrafts[slab.slabCode]) === Number(savedDiscountDrafts[slab.slabCode])) && styles.disabledInput]}
+                      onPress={() => void saveDiscountSlab(slab.slabCode)}
+                      disabled={discountLoading || savingDiscountSlab !== null || Number(discountDrafts[slab.slabCode]) === Number(savedDiscountDrafts[slab.slabCode])}
+                      testID={`account-save-discount-${slab.slabCode.toLowerCase()}`}
+                    >
+                      <Text style={styles.offerImageBtnText}>{savingDiscountSlab === slab.slabCode ? 'Saving…' : 'Save slab'}</Text>
+                    </TouchableOpacity>
                   </View>
                 );
               })}

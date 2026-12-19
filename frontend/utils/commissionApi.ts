@@ -112,8 +112,9 @@ async function commissionRequest<T>(
   token: string,
   method = 'GET',
   body?: unknown,
+  apiSection = 'commission',
 ): Promise<T> {
-  const url = `${INTOWN_API_BASE}/commission/${path}`;
+  const url = `${INTOWN_API_BASE}/${apiSection}/${path}`;
 
   console.log('[COMMISSION API] Request:', {
     url,
@@ -224,8 +225,11 @@ export function getMerchantDiscountSlabs(
   token: string,
 ) {
   return commissionRequest<MerchantDiscountSlab[]>(
-    `merchants/${encodeURIComponent(String(merchantId))}/discount-slabs`,
+    `merchants/${encodeURIComponent(String(merchantId))}/slabs`,
     token,
+    'GET',
+    undefined,
+    'wallet',
   );
 }
 
@@ -241,20 +245,24 @@ export function updateMerchantDiscountSlabs(
     slabs.some(
       slab =>
         !Number.isFinite(slab.discountPercent) ||
+        !/^\d+(\.\d{1,2})?$/.test(String(slab.discountPercent)) ||
         slab.discountPercent < 1 ||
         slab.discountPercent > 50,
     )
+    || [...slabs].sort((a, b) => Number(a.slabCode.slice(-1)) - Number(b.slabCode.slice(-1)))
+      .some((slab, index, sorted) => index > 0 && slab.discountPercent < sorted[index - 1].discountPercent)
   ) {
     throw new Error(
-      'Provide one to four unique discount slabs, each between 1% and 50%.',
+      'Provide one to four unique discount slabs from 1% to 50%, in non-decreasing order.',
     );
   }
 
   return commissionRequest<MerchantDiscountSlab[]>(
-    `merchants/${encodeURIComponent(String(merchantId))}/discount-slabs`,
+    `merchants/${encodeURIComponent(String(merchantId))}/slabs`,
     token,
     'PUT',
     { slabs },
+    'wallet',
   );
 }
 
