@@ -1,0 +1,24 @@
+﻿const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const ts = require('typescript');
+const base = 'https://example.test/IN';
+const storage = new Map([['wallet_session', JSON.stringify({mobileNumber:'9346685674', customerId:'1', walletToken:'test-token', expiresAt:'2099-01-01'})]]);
+const requests = [];
+let nextResponse;
+const exportsObj = {};
+const source = ts.transpileModule(fs.readFileSync('utils/walletApi.ts','utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
+vm.runInNewContext(source, {exports:exportsObj, require:id => id === './api' ? {INTOWN_API_BASE:base} : {default:{getItem:async k=>storage.get(k),setItem:async(k,v)=>storage.set(k,v),removeItem:async k=>storage.delete(k)}}, fetch:async(url,opts)=>{requests.push({url,opts}); return {ok:true,json:async()=>nextResponse};}, Date,Number,String,Error,JSON,encodeURIComponent,Promise});
+(async()=>{
+ const phone='9346685674'; const request={merchantId:1,billAmount:100,walletAmount:100,expectedUpiAmount:0,expectedCashback:5};
+ nextResponse={paymentRef:'p1',status:'PAID',billAmount:100,walletAmount:100,upiAmount:0,cashback:5};
+ assert.equal((await exportsObj.createWalletPayment(phone,request,'key')).status,'PAID');
+ await exportsObj.savePendingWalletPayment(phone,'p1'); assert.equal(await exportsObj.readPendingWalletPayment(phone),'p1');
+ nextResponse={paymentRef:'p1',status:'PENDING_PAYTM'}; assert.equal((await exportsObj.confirmWalletPayment(phone,'p1')).status,'PENDING_PAYTM');
+ nextResponse={paymentRef:'p1',status:'PAID',billAmount:100,cashback:5}; assert.equal((await exportsObj.getWalletPayment(phone,'p1')).status,'PAID');
+ nextResponse={paymentRef:'p1',status:'FAILED',failureReason:'cancelled'}; assert.equal((await exportsObj.cancelWalletPayment(phone,'p1')).status,'FAILED');
+ assert.deepEqual(requests.slice(-3).map(x=>x.opts.method),['POST','GET','POST']);
+ for (const r of requests) assert.equal(r.opts.headers.Authorization,'Bearer test-token');
+ await exportsObj.clearPendingWalletPayment(phone); assert.equal(await exportsObj.readPendingWalletPayment(phone),undefined);
+ console.log('Wallet-only payment, pending reference, confirm, status polling and cancel API checks passed.');
+})().catch(e=>{console.error(e);process.exitCode=1});

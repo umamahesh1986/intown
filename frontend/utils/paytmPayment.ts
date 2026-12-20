@@ -46,10 +46,8 @@ declare global {
 export const getPaytmMid = (responseMid?: string | null): string =>
   IS_PRODUCTION_API ? responseMid?.trim() || PAYTM_MID : STAGING_MID;
 
-export const getPaytmCheckoutHost = (): string =>
-  IS_PRODUCTION_API
-    ? 'https://secure.paytmpayments.com'
-    : 'https://securestage.paytmpayments.com';
+export const getPaytmCheckoutHost = (isStaging = !IS_PRODUCTION_API): string =>
+  isStaging ? 'https://securestage.paytmpayments.com' : 'https://secure.paytmpayments.com';
 
 export const isPaytmStaging = (): boolean => !IS_PRODUCTION_API;
 
@@ -163,10 +161,10 @@ export class PaytmSessionExpired extends Error {
   }
 }
 
-const getCheckoutScriptUrl = (mid: string) =>
-  `${getPaytmCheckoutHost()}/merchantpgpui/checkoutjs/merchants/${mid}.js`;
+const getCheckoutScriptUrl = (mid: string, isStaging: boolean) =>
+  `${getPaytmCheckoutHost(isStaging)}/merchantpgpui/checkoutjs/merchants/${mid}.js`;
 
-const loadPaytmCheckoutScript = (mid: string): Promise<void> => {
+const loadPaytmCheckoutScript = (mid: string, isStaging: boolean): Promise<void> => {
   return new Promise((resolve, reject) => {
     if (typeof window === 'undefined') {
       reject(
@@ -195,7 +193,7 @@ const loadPaytmCheckoutScript = (mid: string): Promise<void> => {
     }
 
     const script = document.createElement('script');
-    script.src = getCheckoutScriptUrl(mid);
+    script.src = getCheckoutScriptUrl(mid, isStaging);
     script.async = true;
     script.dataset.paytmCheckout = mid;
 
@@ -257,8 +255,9 @@ export const invokePaytmJsCheckout = async (
   orderId: string,
   txnToken: string,
   amount: number,
+  isStaging = isPaytmStaging(),
 ): Promise<PaytmCheckoutResult> => {
-  await loadPaytmCheckoutScript(mid);
+  await loadPaytmCheckoutScript(mid, isStaging);
 
   const checkout = await waitForPaytmCheckout();
 
@@ -334,6 +333,7 @@ export const createPaytmJsCheckoutScript = (
   orderId: string,
   txnToken: string,
   amount: number,
+  isStaging = isPaytmStaging(),
 ): string => {
   const config = JSON.stringify({
     root: '',
@@ -456,7 +456,7 @@ export const createPaytmJsCheckoutScript = (
       } else {
         var script = document.createElement('script');
 
-        script.src = ${JSON.stringify(getCheckoutScriptUrl(mid))};
+        script.src = ${JSON.stringify(getCheckoutScriptUrl(mid, isStaging))};
         script.onload = waitForCheckout;
 
         script.onerror = function () {

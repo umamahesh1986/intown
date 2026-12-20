@@ -43,7 +43,7 @@ import {
   extractImageUrls,  INTOWN_API_BASE,} from '../utils/api';
 import { setNavShop } from '../utils/navCache';
 import { DealsStrip } from '../components/DealsStrip';
-import { SavingsStatCards } from '../components/SavingsStatCards';
+import { CustomerWalletCard } from '../components/CustomerWalletCard';
 import { GradientSectionHeading } from '../components/GradientSectionHeading';
 import { INCoinsWalletCard } from '../components/incoins/INCoinsWalletCard';
 import { NearbyMerchantCard, sortSpecialOffersFirst, hasSpecialOffer } from '../components/NearbyMerchantCard';
@@ -1026,19 +1026,7 @@ export default function MemberDashboard() {
             </View>
           </TouchableWithoutFeedback>
 
-          <TouchableOpacity
-            style={styles.dashboardWalletLink}
-            accessibilityRole="button"
-            onPress={() => router.push('/wallet')}
-            testID="member-dashboard-wallet-link"
-          >
-            <View style={styles.dashboardWalletIcon}><Ionicons name="wallet-outline" size={20} color="#FF720D" /></View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.dashboardWalletTitle}>INTOWN WALLET</Text>
-              <Text style={styles.dashboardWalletBalance}>{walletBalance === null ? (walletUnavailable ? 'Tap to access wallet' : '\u2014') : '₹' + walletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
-            </View>
-            <View style={styles.dashboardWalletButton}><Text style={styles.dashboardWalletButtonText}>View Wallet {'→'}</Text></View>
-          </TouchableOpacity>
+          <CustomerWalletCard balance={walletBalance} unavailable={walletUnavailable} today={todaySavedAmount} month={monthSavedAmount} year={yearSavedAmount} onOpen={() => router.push('/wallet')} testID="member-dashboard-wallet-link" />
 
           {/* ===== MEMBER CAROUSEL ===== */}
           {/* <View style={styles.carouselWrapper}>
@@ -1228,22 +1216,6 @@ export default function MemberDashboard() {
           )}
 
           {/* FOOTER */}
-          {/* INTOWN SAVINGS + MY REWARDS — placed just above the footer */}
-          {/* SUMMARY SECTION */}
-          <View style={{ paddingHorizontal: 16, marginTop: 12 }}>
-            <GradientSectionHeading style={[styles.sectionTitle, { margin: 0, fontSize: 18 }]}>INtown Savings</GradientSectionHeading>
-          </View>
-          <SavingsStatCards
-            testIDPrefix="member-savings"
-            items={[
-              { label: 'Today', value: todaySavedAmount ?? 0 },
-              { label: 'Month', value: monthSavedAmount ?? 0 },
-              { label: 'Year', value: yearSavedAmount ?? 0 },
-            ]}
-          />
-
-          
-
              {/* REWARDS SECTION */}
           <INCoinsWalletCard role="customer" />
 

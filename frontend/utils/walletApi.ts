@@ -95,7 +95,18 @@ export function walletPaymentRequest(preview: WalletPaymentPreview) {
   };
 }
 
-interface PendingWalletPayment {
+export interface WalletPaymentStatus {
+  paymentRef: string;
+  status: 'PAID' | 'PENDING_PAYTM' | 'FAILED' | 'EXPIRED';
+  billAmount: number;
+  walletAmount: number;
+  upiAmount: number;
+  cashback: number;
+  upiReference?: string | null;
+  failureReason?: string | null;
+}
+
+interface PendingWalletPayment extends WalletPaymentStatus {
   paymentRef: string;
   status: 'PENDING_PAYTM';
   billAmount: number;
@@ -109,7 +120,7 @@ export async function createWalletPayment(
   phone: string,
   request: ReturnType<typeof walletPaymentRequest>,
   key: string,
-): Promise<PendingWalletPayment> {
+): Promise<PendingWalletPayment | WalletPaymentStatus> {
   const session = await readWalletSession(phone);
   const response = await fetch(`${INTOWN_API_BASE}/wallet/payments`, {
     method: 'POST',
@@ -123,6 +134,7 @@ export async function createWalletPayment(
   });
   const data = await response.json().catch(() => null);
   if (!response.ok) throw new Error(data?.message || 'Unable to create wallet payment.');
+  if (data?.status === 'PAID' && data.paymentRef && data.upiAmount === 0 && data.billAmount === request.billAmount && data.walletAmount === request.walletAmount && data.cashback === request.expectedCashback && request.expectedUpiAmount === 0) return data;
   const paytm = data?.paytm;
   if (data?.status !== 'PENDING_PAYTM' || !data.paymentRef ||
       !paytm?.orderId || !paytm.txnToken || !(paytm.amount > 0) ||
@@ -133,6 +145,27 @@ export async function createWalletPayment(
   }
   return data;
 }
+
+const pendingKey = (phone: string) => 'wallet_pending_payment_' + phoneKey(phone);
+export async function savePendingWalletPayment(phone: string, paymentRef: string) { await AsyncStorage.setItem(pendingKey(phone), paymentRef); }
+export async function readPendingWalletPayment(phone: string) { return AsyncStorage.getItem(pendingKey(phone)); }
+export async function clearPendingWalletPayment(phone: string) { await AsyncStorage.removeItem(pendingKey(phone)); }
+
+async function walletPaymentStatusRequest(phone: string, paymentRef: string, action?: 'confirm' | 'cancel'): Promise<WalletPaymentStatus> {
+  const session = await readWalletSession(phone);
+  const response = await fetch(`${INTOWN_API_BASE}/wallet/payments/${encodeURIComponent(paymentRef)}${action ? '/' + action : ''}`, {
+    method: action ? 'POST' : 'GET',
+    headers: { Accept: 'application/json', Authorization: `Bearer ${session.walletToken}` },
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(data?.message || 'Unable to check payment status.');
+  if (data?.paymentRef !== paymentRef || !['PAID', 'PENDING_PAYTM', 'FAILED', 'EXPIRED'].includes(data?.status)) throw new Error('Invalid payment status response.');
+  if (data.status === 'PAID' && (!Number.isFinite(data.billAmount) || !Number.isFinite(data.cashback))) throw new Error('Incomplete payment confirmation.');
+  return data;
+}
+export const confirmWalletPayment = (phone: string, paymentRef: string) => walletPaymentStatusRequest(phone, paymentRef, 'confirm');
+export const cancelWalletPayment = (phone: string, paymentRef: string) => walletPaymentStatusRequest(phone, paymentRef, 'cancel');
+export const getWalletPayment = (phone: string, paymentRef: string) => walletPaymentStatusRequest(phone, paymentRef);
 
 export async function getWalletSession(phone: string): Promise<WalletSession> {
   const session = await readWalletSession(phone);
@@ -163,5 +196,5 @@ export async function getWalletDetails(phone: string) {
   const wallet = await response.json();
   const balance = wallet.availableBalance == null ? NaN : Number(wallet.availableBalance);
   if (!Number.isFinite(balance)) throw new Error('Wallet balance is unavailable.');
-  return { balance, session };
+  return { balance, session, wallet };
 }

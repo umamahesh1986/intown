@@ -31,7 +31,7 @@ const context = {
   ...timers,
   window, process: {env: {EXPO_PUBLIC_PAYTM_MID: 'differentEnvMid'}},
   require: name => name === './api' ? {INTOWN_API_BASE: base, IS_PRODUCTION_API: false} :
-    {default: {getItem: async k => storage.get(k), setItem: async (k,v) => storage.set(k,v)}},
+    {default: {getItem: async k => storage.get(k), setItem: async (k,v) => storage.set(k,v), removeItem: async k => storage.delete(k)}},
   fetch: async (url, opts) => {
     if (url.includes('/api/paytm/payment/initiate?')) {
       const params = new URL(url).searchParams;
@@ -40,6 +40,8 @@ const context = {
       assert.equal(params.get('customerId'), '1');
       return {ok:true, json:async () => ({body:{resultInfo:{resultStatus:'S'},txnToken:'fresh-token'}})};
     }
+    if (/\/wallet\/payments\/WLP-123\/confirm$/.test(url)) return {ok:true, json:async()=>({paymentRef:'WLP-123',status:'PAID',billAmount:1000,cashback:12})};
+    if (/\/wallet\/payments\/WLP-123\/cancel$/.test(url)) return {ok:true, json:async()=>({paymentRef:'WLP-123',status:'FAILED',failureReason:'Cancelled'})};
     requests.push({url, ...opts});
     if (requests.length === 1) throw Error('Network interrupted');
     return {ok: true, status: 201, json: async () => ({
@@ -59,18 +61,23 @@ function load(name) {
 (async () => {
   const wallet = load('walletApi');
   const gateway = load('paytmPayment');
+  assert.equal(gateway.getPaytmCheckoutHost(true), 'https://securestage.paytmpayments.com');
+  assert.equal(gateway.getPaytmCheckoutHost(false), 'https://secure.paytmpayments.com');
+  assert.equal(gateway.isPaytmStaging(), true);
   const keys = await Promise.all(Array.from({length: 100}, () => wallet.nextWalletPaymentKey()));
   assert.equal(new Set(keys).size, 100);
   keys.forEach(key => assert.match(key, /^in_idm_\d{6}$/));
   const modal = fs.readFileSync(__dirname + '/../components/CommissionPaymentModal.tsx','utf8');
   const handler = modal.slice(modal.indexOf('  const pay = async'), modal.indexOf('  const handleCheckoutMessage'));
   const successes = [], errors = [];
+  const attempt = { current: null };
   const pay = vm.runInNewContext(compile(handler + '\npay;'), {
-    ...wallet, ...gateway, preview, submitting: {current:false}, attempt: {current:null},
+    ...wallet, ...gateway, preview, submitting: {current:false}, attempt,
     billEntered:true, editingWallet:false, user:{phone:'1234567890'}, token:'app',
     customerId:1, merchantId:preview.merchantId, amountValue:1000, walletAmount:100,
     validAmount:true, validWalletAmount:true, walletEnabled:true, wallet:{}, Platform:{OS:'web'},
-    setBusy(){}, setError(e){if(e) errors.push(e)}, Alert:{alert(){}}, onClose(){},
+    setBusy(){}, setPaymentStatusMessage(){}, setError(e){if(e) errors.push(e)}, Alert:{alert(){}}, onClose(){},
+    finishWalletPayment: async (phone, result) => { if (result.status === 'PAID') successes.push([result.billAmount,result.cashback,'Paytm']); else if (result.status === 'FAILED') errors.push(result.failureReason); await wallet.clearPendingWalletPayment(phone); attempt.current = null; },
     onSuccess(...args){successes.push(args)},
   });
   await Promise.all([pay(),pay()]);
@@ -100,11 +107,11 @@ function load(name) {
   const success = checkout.invoke;
   checkout.invoke = () => config.handler.notifyMerchant('SESSION_EXPIRED', {});
   await pay();
-  assert.match(errors.at(-1), /session expired/);
+  assert.match(errors.at(-1), /Cancelled/);
   checkout.invoke = success;
   await pay();
-  assert.equal(requests[3].headers['Idempotency-Key'], requests[4].headers['Idempotency-Key']);
-  assert.equal(config.data.token, 'fresh-token');
+  assert.notEqual(requests[3].headers['Idempotency-Key'], requests[4].headers['Idempotency-Key']);
+  assert.equal(config.data.token, paytm.txnToken);
   assert.equal(successes.length, 2);
   assert.equal(await gateway.resolvePaytmToken({...paytm, txnToken:'sandbox-test'}, 1), 'fresh-token');
   await assert.rejects(gateway.resolvePaytmToken(paytm, 1, 'fresh-token'), /fresh Paytm/);

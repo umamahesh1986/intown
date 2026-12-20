@@ -20,6 +20,9 @@ import { getPlans } from '../utils/api';
 import { useAuthStore } from '../store/authStore';
 import {
   createWalletPayment,
+  confirmWalletPayment, cancelWalletPayment, getWalletPayment,
+  savePendingWalletPayment, readPendingWalletPayment, clearPendingWalletPayment,
+  type WalletPaymentStatus,
   getWalletDetails,
   nextWalletPaymentKey,
   previewWalletPayment,
@@ -31,6 +34,7 @@ import {
   getPaytmCheckoutHost,
   getPaytmMid,
   invokePaytmJsCheckout,
+  isPaytmStaging,
   PaytmSessionExpired,
   resolvePaytmToken,
 } from '../utils/paytmPayment';
@@ -123,6 +127,12 @@ export default function CommissionPaymentModal({
   const [preview, setPreview] =
     useState<WalletPaymentPreview | null>(null);
   const [error, setError] = useState('');
+  useEffect(() => {
+    if (!visible || !error) return;
+    const timer = setTimeout(() => setError(''), 2000);
+    return () => clearTimeout(timer);
+  }, [error, visible]);
+  useEffect(() => { if (!visible) setError(''); }, [visible]);
   const tier = preview?.customerTier.trim().toUpperCase();
   const showCustomerPlans = visible && !!tier && tier !== 'SUBSCRIBED';
   const [plansLoaded, setPlansLoaded] = useState(false);
@@ -148,6 +158,7 @@ export default function CommissionPaymentModal({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewAttempt, setPreviewAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [paymentStatusMessage, setPaymentStatusMessage] = useState('');
   const [checkoutScript, setCheckoutScript] =
     useState<string | null>(null);
 
@@ -299,6 +310,48 @@ export default function CommissionPaymentModal({
     }
   };
 
+  const finishWalletPayment = async (phone: string, initial: WalletPaymentStatus) => {
+    let result = initial;
+    const deadline = Date.now() + 120000;
+    while (result.status === 'PENDING_PAYTM' && Date.now() < deadline) {
+      setPaymentStatusMessage('Confirming your payment...');
+      await new Promise(resolve => setTimeout(resolve, 4000));
+      try { result = await getWalletPayment(phone, result.paymentRef); }
+      catch { /* Retain the reference and retry while confirmation is pending. */ }
+    }
+    setPaymentStatusMessage('');
+    if (result.status === 'PENDING_PAYTM') {
+      Alert.alert('Payment pending', `We'll update you shortly. Reference: ${result.paymentRef}`);
+      return;
+    }
+    await clearPendingWalletPayment(phone);
+    attempt.current = null;
+    setWalletRetry(value => value + 1);
+    if (result.status === 'PAID') {
+      onSuccess(result.billAmount, result.cashback, 'Paytm');
+      Alert.alert('Payment successful', `Paid: ${money(result.billAmount)}\nCashback added: ${money(result.cashback)}${result.upiReference ? '\nUPI reference: ' + result.upiReference : ''}`);
+      onClose();
+    } else {
+      setError(result.failureReason || (result.status === 'EXPIRED' ? 'Payment expired. Your held wallet amount will be returned.' : 'Payment failed. Your held wallet amount will be returned.'));
+    }
+  };
+
+  useEffect(() => {
+    if (!visible || !user?.phone) return;
+    let active = true;
+    const phone = user.phone;
+    void readPendingWalletPayment(phone).then(async ref => {
+      if (!ref || !active || submitting.current) return;
+      submitting.current = true;
+      setBusy(true);
+      setPaymentStatusMessage('Checking your previous payment...');
+      try { await finishWalletPayment(phone, await getWalletPayment(phone, ref)); }
+      catch { if (active) setError('Unable to check your previous payment. Reopen this screen to retry.'); }
+      finally { submitting.current = false; if (active) { setBusy(false); setPaymentStatusMessage(''); } }
+    });
+    return () => { active = false; };
+  }, [visible, user?.phone]);
+
   const pay = async () => {
     if (submitting.current) return;
     const phone = user?.phone;
@@ -340,23 +393,31 @@ export default function CommissionPaymentModal({
       return;
     }
 
-    if (preview.upiAmount <= 0) {
-      setError('Use less wallet balance to leave an amount payable by Paytm.');
-      return;
-    }
-
     submitting.current = true;
     setBusy(true);
     setError('');
     let checkoutToken: string | undefined;
+    let paymentRef: string | undefined;
+    let checkoutStarted = false;
+    let checkoutSucceeded = false;
 
     try {
+      const existingRef = await readPendingWalletPayment(phone);
+      if (existingRef) {
+        setPaymentStatusMessage('Checking your previous payment...');
+        await finishWalletPayment(phone, await getWalletPayment(phone, existingRef));
+        return;
+      }
       const request = walletPaymentRequest(preview);
       const fingerprint = JSON.stringify([phone, customerId, request]);
       if (attempt.current?.fingerprint !== fingerprint) {
         attempt.current = { fingerprint, key: await nextWalletPaymentKey() };
       }
       const payment = await createWalletPayment(phone, request, attempt.current.key);
+      paymentRef = payment.paymentRef;
+      await savePendingWalletPayment(phone, paymentRef);
+      if (payment.status === 'PAID') { await finishWalletPayment(phone, payment); return; }
+      if (!('paytm' in payment)) throw new Error('Payment details are unavailable.');
       const { orderId, amount: payableAmount } = payment.paytm;
       const txnToken = await resolvePaytmToken(payment.paytm, customerId, attempt.current.expiredToken);
       checkoutToken = txnToken;
@@ -368,6 +429,7 @@ export default function CommissionPaymentModal({
         );
       }
 
+      checkoutStarted = true;
       const result =
         Platform.OS === 'web'
           ? await invokePaytmJsCheckout(
@@ -375,6 +437,7 @@ export default function CommissionPaymentModal({
               orderId,
               txnToken,
               payableAmount,
+              isPaytmStaging(),
             )
           : await new Promise<PaytmJsCheckoutResult>(
               (resolve, reject) => {
@@ -387,6 +450,7 @@ export default function CommissionPaymentModal({
                     orderId,
                     txnToken,
                     payableAmount,
+                    isPaytmStaging(),
                   ),
                 );
               },
@@ -401,23 +465,25 @@ export default function CommissionPaymentModal({
         );
       }
 
-      attempt.current = null;
-      onSuccess(payment.billAmount, payment.cashback, 'Paytm');
-      Alert.alert(
-        'Payment submitted',
-        `Paytm reported success. Final confirmation is pending. Reference: ${payment.paymentRef}`,
-      );
-      onClose();
+      checkoutSucceeded = true;
+      setPaymentStatusMessage('Confirming your payment...');
+      await finishWalletPayment(phone, await confirmWalletPayment(phone, paymentRef));
     } catch (e: any) {
       if (e instanceof PaytmSessionExpired && attempt.current) {
         attempt.current.expiredToken = checkoutToken;
       }
-      const message = e?.message || 'Unable to start payment.';
-      setError(message);
-      Alert.alert('Payment failed', message);
+      if (paymentRef && checkoutStarted && !checkoutSucceeded) {
+        try {
+          setPaymentStatusMessage('Checking your payment...');
+          await finishWalletPayment(phone, await cancelWalletPayment(phone, paymentRef));
+        } catch { setError('Payment status is not yet confirmed. Reopen this screen to check it.'); }
+      } else {
+        setError(paymentRef ? 'Payment is pending. Reopen this screen to check its status.' : (e?.message || 'Unable to start payment.'));
+      }
     } finally {
       submitting.current = false;
       setBusy(false);
+      setPaymentStatusMessage('');
     }
   };
 
@@ -727,24 +793,12 @@ export default function CommissionPaymentModal({
               </View>
             </View>
 
-            {/* ERROR */}
-            {!!error && (
-              <View style={styles.errorBox}>
-                <Ionicons
-                  name="alert-circle-outline"
-                  size={18}
-                  color="#C24136"
-                />
-                <Text style={styles.error}>{error}</Text>
-              </View>
-            )}
-
             {/* PAYTM CHECKOUT */}
             {checkoutScript && Platform.OS !== 'web' && (
               <View style={styles.checkoutWebView}>
                 <WebView
                   source={{
-                    baseUrl: getPaytmCheckoutHost() + '/',
+                    baseUrl: getPaytmCheckoutHost(isPaytmStaging()) + '/',
                     html: `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body><script>${checkoutScript.replace(/<\//g, '<\\/')}</script></body>`,
                   }}
                   originWhitelist={['*']}
@@ -773,7 +827,7 @@ export default function CommissionPaymentModal({
             )}
           </ScrollView>
           <View style={styles.footer}>
-            {!!error && <Text style={styles.footerError} accessibilityLiveRegion="polite">{error}</Text>}
+            {!!paymentStatusMessage && <Text accessibilityLiveRegion="polite" style={{ color: '#425773', textAlign: 'center' }}>{paymentStatusMessage}</Text>}
             {/* PAY BUTTON */}
             <TouchableOpacity
               onPress={() => void pay()}
@@ -820,6 +874,7 @@ export default function CommissionPaymentModal({
             </View>
 
           </View>
+          {!!error && <View pointerEvents="none" style={styles.errorOverlay}><View style={styles.errorPopup} accessibilityRole="alert" accessibilityLiveRegion="assertive"><Ionicons name="alert-circle-outline" size={20} color="#B42318" /><Text style={styles.errorPopupText}>{error}</Text></View></View>}
         </View>
       </View>
     </Modal>
@@ -831,7 +886,9 @@ const styles = StyleSheet.create({
   planDot: { color: '#FF720D' },
   planWalletGroup: { borderRadius: 16, overflow: 'hidden', backgroundColor: '#FFF9F1', elevation: 2 },
   planSection: { backgroundColor: '#FFF9F1', padding: 16 },
-  footerError: { color: '#B42318', fontSize: 12, textAlign: 'center' },
+  errorOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, zIndex: 100 },
+  errorPopup: { flexDirection: 'row', alignItems: 'center', gap: 10, maxWidth: 330, backgroundColor: '#FFF', borderColor: '#FECACA', borderWidth: 1, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 14, elevation: 8, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
+  errorPopupText: { flexShrink: 1, color: '#B42318', fontSize: 13, fontWeight: '600' },
   footer: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: Platform.OS === 'ios' ? 20 : 12, gap: 12, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#EEF1F5' },
   planHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
   planTitle: { color: '#14213B', fontSize: 14, fontWeight: '700' },

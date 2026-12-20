@@ -43,6 +43,7 @@ import { setNavShop } from '../utils/navCache';
 import { refreshProfileImage as refreshStoredProfileImage } from '../utils/profileImage';
 import { DealsStrip } from '../components/DealsStrip';
 import { SavingsStatCards } from '../components/SavingsStatCards';
+import { CustomerWalletCard } from '../components/CustomerWalletCard';
 import { GradientSectionHeading } from '../components/GradientSectionHeading';
 import { getSavingsPeriodTotals } from '../utils/savingsTotals';
 import { INCoinsWalletCard } from '../components/incoins/INCoinsWalletCard';
@@ -1216,11 +1217,7 @@ export default function DualDashboard() {
         </View>
         )}
 
-        {activeTab === 'customer' && <TouchableOpacity style={styles.dashboardWalletLink} accessibilityRole="button" accessibilityLabel="View customer wallet" onPress={() => router.push('/wallet')} testID="dual-dashboard-wallet-link">
-          <View style={styles.dashboardWalletIcon}><Ionicons name="wallet-outline" size={20} color="#FF720D" /></View>
-          <View style={{ flex: 1 }}><Text style={styles.dashboardWalletTitle}>INTOWN WALLET</Text><Text style={styles.dashboardWalletBalance}>{walletBalance === null ? (walletUnavailable ? 'Tap to access wallet' : '\u2014') : '\u20b9' + walletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text></View>
-          <View style={styles.dashboardWalletButton}><Text style={styles.dashboardWalletButtonText}>View Wallet {'\u2192'}</Text></View>
-        </TouchableOpacity>}
+        {activeTab === 'customer' && <CustomerWalletCard balance={walletBalance} unavailable={walletUnavailable} today={customerTodaySaved} month={customerMonthSaved} year={customerYearSaved} onOpen={() => router.push('/wallet')} testID="dual-dashboard-wallet-link" />}
 
         {/* DEALS NEAR YOU (Customer Only) */}
         {activeTab === 'customer' && (
@@ -1422,23 +1419,7 @@ export default function DualDashboard() {
           </View>
         )}
 
-        {/* INTOWN SAVINGS + MY REWARDS (customer tab) — placed just above the footer */}
-        {activeTab === 'customer' && (
-          <>
-            <View style={{ paddingHorizontal: 16, marginTop: 12 }}>
-              <GradientSectionHeading style={[styles.sectionTitle, { margin: 0, fontSize: 18 }]}>INtown Savings</GradientSectionHeading>
-            </View>
-            <SavingsStatCards
-              testIDPrefix="dual-savings"
-              items={[
-                { label: 'Today', value: customerTodaySaved ?? 0 },
-                { label: 'Month', value: customerMonthSaved ?? 0 },
-                { label: 'Year', value: customerYearSaved ?? 0 },
-              ]}
-            />
-            <INCoinsWalletCard role="customer" />
-          </>
-        )}
+        {activeTab === 'customer' && <INCoinsWalletCard role="customer" />}
 
         {activeTab === 'merchant' && <INCoinsWalletCard role="merchant" />}
         <Footer dashboardType={activeTab === 'customer' ? 'member' : 'merchant'} />
