@@ -73,7 +73,8 @@ export const sendOtpApi = async (mobileNumber: string) => {
     throw { message: error.message || "Failed to send OTP" };
   }
 };
-
+export const verifyOtpApi = async (mobileNumber: string, otpCode: string) => {
+};
 /* ===============================
    BASE URL RESOLUTION
 ================================ */
