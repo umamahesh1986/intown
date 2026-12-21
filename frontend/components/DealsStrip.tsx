@@ -171,7 +171,7 @@ const styles = StyleSheet.create({
   },
   tagText: { color: '#FFF', fontSize: 10, fontWeight: '800' },
   body: { paddingTop: 8, paddingHorizontal: 12, paddingBottom: 12, gap: 4 },
-  offer: { fontSize: 12, fontWeight: '600', color: '#FF7900', lineHeight: 18, minHeight: 36 },
+  offer: { fontSize: 12, fontWeight: '600', color: '#7587A3', lineHeight: 18, minHeight: 36 },
   shop: { fontSize: 14, fontWeight: '800', color: '#101C2D' },
   metaRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 5, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#EEF2F7' },
   meta: { fontSize: 11, color: '#7587A3' },
