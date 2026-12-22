@@ -151,7 +151,7 @@ export default function CommonBottomTabs({ tabs }: CommonBottomTabsProps) {
         return (
           <TouchableOpacity 
             key={tab.name} 
-            style={styles.tabItem} 
+            style={[styles.tabItem, isActive && styles.tabItemActive]}
             onPress={() => handleTabPress(tab)}
             testID={`bottom-tab-${tab.name.toLowerCase()}`}
           >
@@ -181,18 +181,22 @@ export default function CommonBottomTabs({ tabs }: CommonBottomTabsProps) {
 const styles = StyleSheet.create({
   footerContainer: {
     flexDirection: 'row',
-    backgroundColor: '#fff',
-    borderTopWidth: 1,
-    borderTopColor: '#eee',
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderWidth: 1,
+    borderColor: '#F6E5DC',
+    borderRadius: 30,
     justifyContent: 'space-around',
     alignItems: 'center',
-    elevation: 8,
-    shadowColor: '#000',
+    marginHorizontal: 16,
+    marginBottom: 8,
+    elevation: 12,
+    shadowColor: '#8E3D61',
     shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
   },
   tabItem: { alignItems: 'center', flex: 1 },
+  tabItemActive: { transform: [{ translateY: -2 }] },
   iconWrap: { position: 'relative' },
   tabBadge: {
     position: 'absolute',

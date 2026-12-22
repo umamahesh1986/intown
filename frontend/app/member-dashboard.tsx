@@ -7,6 +7,7 @@ import {
   FlatList,
   TextInput,
   TouchableOpacity,
+  Pressable,
   TouchableWithoutFeedback,
   Animated,
   Dimensions,
@@ -27,6 +28,7 @@ import {
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -42,9 +44,9 @@ import {
   enrichShopsWithMerchantDetails,
   extractImageUrls,  INTOWN_API_BASE,} from '../utils/api';
 import { setNavShop } from '../utils/navCache';
-import { DealsStrip } from '../components/DealsStrip';
 import { CustomerWalletCard } from '../components/CustomerWalletCard';
 import { GradientSectionHeading } from '../components/GradientSectionHeading';
+import { DealsStrip } from '../components/DealsStrip';
 import { INCoinsWalletCard } from '../components/incoins/INCoinsWalletCard';
 import { NearbyMerchantCard, sortSpecialOffersFirst, hasSpecialOffer } from '../components/NearbyMerchantCard';
 import { trackOfferEvent } from '../utils/offerAnalytics';
@@ -67,7 +69,6 @@ import { getWalletDetails } from '../utils/walletApi';
 import { refreshProfileImage as fetchProfileImage, pickPrimaryS3Url, setProfileImage as saveProfileImage } from '../utils/profileImage';
 import CommonBottomTabs from "../components/CommonBottomTabs";
 
-
 const { width } = Dimensions.get('window');
 
 // ===== MEMBER CAROUSEL CONFIG =====
@@ -82,7 +83,6 @@ const MEMBER_CAROUSEL_IMAGES = [
   { uri: 'https://intown-dev.s3.ap-south-1.amazonaws.com/CarouselImages/Banner5.png' },
   { uri: 'https://intown-dev.s3.ap-south-1.amazonaws.com/CarouselImages/Banner6.png' },
   { uri: 'https://intown-dev.s3.ap-south-1.amazonaws.com/CarouselImages/Banner7.png' },
-
 ];
 // =================================
 
@@ -283,10 +283,15 @@ export default function MemberDashboard() {
 
   const placeholderAnim = useRef(new Animated.Value(0)).current;
   const contentScrollRef = useRef<ScrollView | null>(null);
+  const nearbyShopsListRef = useRef<FlatList<any> | null>(null);
+  const nearbyShopsOffsetRef = useRef(0);
+  const nearbyShopsMaxOffsetRef = useRef(0);
+  const nearbyShopsViewportWidthRef = useRef(Dimensions.get('window').width);
+  const nearbyShopsDirectionRef = useRef(1);
   const CARD_WIDTH = 172;
 
 
-  const CATEGORY_CARD_WIDTH = 100;
+  const CATEGORY_CARD_WIDTH = 104;
   const CATEGORY_CARD_GAP = 12;
 
   const dropdownAnim = useRef(new Animated.Value(0)).current;
@@ -295,8 +300,51 @@ export default function MemberDashboard() {
   const [carouselIndex, setCarouselIndex] = useState(0);
   const carouselRef = useRef<ScrollView | null>(null);
   const categoriesScrollRef = useRef<ScrollView | null>(null);
+  const categoryCardEntries = useRef(new Map<string, { floatY: Animated.Value; pressScale: Animated.Value }>()).current;
+  const getCategoryCardEntry = (id: string | number) => {
+    const key = String(id);
+    if (!categoryCardEntries.has(key)) categoryCardEntries.set(key, { floatY: new Animated.Value(0), pressScale: new Animated.Value(1) });
+    return categoryCardEntries.get(key)!;
+  };
+  const animateCategoryInteraction = (entry: { floatY: Animated.Value; pressScale: Animated.Value }, active: boolean) => {
+    entry.floatY.stopAnimation();
+    entry.pressScale.stopAnimation();
+    Animated.parallel([
+      Animated.timing(entry.floatY, {
+        toValue: active ? -6 : 0,
+        duration: active ? 220 : 300,
+        easing: Easing.inOut(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.spring(entry.pressScale, {
+        toValue: active ? 0.97 : 1,
+        speed: active ? 24 : 20,
+        bounciness: active ? 0 : 4,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
   const nearbyRequestId = useRef(0);
   const nearbyLoaded = useRef<{ key: string; at: number } | null>(null);
+
+  useEffect(() => {
+    if (nearbyShops.length < 2) return;
+    const timer = setInterval(() => {
+      const maxOffset = nearbyShopsMaxOffsetRef.current;
+      if (maxOffset <= 0) return;
+      let nextOffset = nearbyShopsOffsetRef.current + nearbyShopsDirectionRef.current * 1.5;
+      if (nextOffset >= maxOffset) {
+        nextOffset = maxOffset;
+        nearbyShopsDirectionRef.current = -1;
+      } else if (nextOffset <= 0) {
+        nextOffset = 0;
+        nearbyShopsDirectionRef.current = 1;
+      }
+      nearbyShopsOffsetRef.current = nextOffset;
+      nearbyShopsListRef.current?.scrollToOffset({ offset: nextOffset, animated: false });
+    }, 32);
+    return () => clearInterval(timer);
+  }, [nearbyShops.length]);
   useEffect(() => () => { nearbyRequestId.current += 1; }, []);
   // ================================
 
@@ -311,10 +359,7 @@ export default function MemberDashboard() {
     const timer = setInterval(() => {
       setCarouselIndex(prev => {
         const next = (prev + 1) % MEMBER_CAROUSEL_IMAGES.length;
-        carouselRef.current?.scrollTo({
-          x: next * SLIDE_WIDTH,
-          animated: true,
-        });
+        carouselRef.current?.scrollTo({ x: next * SLIDE_WIDTH, animated: true });
         return next;
       });
     }, 3500);
@@ -877,12 +922,13 @@ export default function MemberDashboard() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={{ flex: 1 }}>
-        <ScrollView ref={contentScrollRef} showsVerticalScrollIndicator={false}>
+      <LinearGradient colors={['#FFF9F6', '#F8F5FF', '#FFF5E9']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flex: 1 }}>
+        <ScrollView ref={contentScrollRef} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 28 }}>
 
 
           {/* HEADER */}
-          <View style={styles.header}>
+          <LinearGradient colors={['#FFFDFC', '#FFF3F3', '#FFF0DC']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.header}>
+            <LinearGradient pointerEvents="none" colors={['#FFD987', '#FF9E21', '#FF6B00']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.headerArc} />
           
             {/* LOCATION */}
             <TouchableOpacity
@@ -890,7 +936,7 @@ export default function MemberDashboard() {
               onPress={() => setShowLocationModal(true)}
             >
               <View style={styles.locationIconBox}>
-              <Image source={require('../assets/branding/icon.png')} style={{ width: 32, height: 32, borderRadius: 7 }} />
+              <Image source={require('../assets/branding/icon.png')} style={{ width: 42, height: 42, borderRadius: 12 }} />
               </View>
 
               <View style={styles.locationCopy}>
@@ -929,7 +975,7 @@ export default function MemberDashboard() {
 
             </View>
 
-          </View>
+          </LinearGradient>
 
           {/* Membership Banner */}
           {/* <View style={styles.membershipBanner}>
@@ -1038,9 +1084,7 @@ export default function MemberDashboard() {
               snapToInterval={SLIDE_WIDTH}
               decelerationRate="fast"
               onMomentumScrollEnd={(e) => {
-                const index = Math.round(
-                  e.nativeEvent.contentOffset.x / SLIDE_WIDTH
-                );
+                const index = Math.round(e.nativeEvent.contentOffset.x / SLIDE_WIDTH);
                 setCarouselIndex(index);
               }}
             >
@@ -1050,20 +1094,25 @@ export default function MemberDashboard() {
                 </View>
               ))}
             </ScrollView>
-
             <View style={styles.carouselDots}>
               {MEMBER_CAROUSEL_IMAGES.map((_, i) => (
-                <View
-                  key={i}
-                  style={[
-                    styles.dot,
-                    carouselIndex === i && styles.dotActive,
-                  ]}
-                />
+                <View key={i} style={[styles.dot, carouselIndex === i && styles.dotActive]} />
               ))}
             </View>
           </View> */}
           {/* === END MEMBER CAROUSEL === */}
+
+          <DealsStrip
+            shops={nearbyShops}
+            onPressShop={async (shop) => {
+              trackOfferEvent(shop?.id, 'TAP', 'deals_strip');
+              await setNavShop(shop);
+              router.push({
+                pathname: '/member-shop-details',
+                params: { shopId: String(shop.id), categoryId: '', source: 'member' },
+              });
+            }}
+          />
 
           {/* EXCLUSIVE OFFER BANNER */}
           {/* <View style={styles.offerBanner}>
@@ -1077,22 +1126,15 @@ export default function MemberDashboard() {
     Unlock verified savings at 200+ local partners.
   </Text>
 </View> */}
-          {/* DEALS NEAR YOU — shops running a special offer, visible before picking a category */}
-          <DealsStrip
-            shops={nearbyShops}
-            onPressShop={async (shop) => {
-              trackOfferEvent(shop?.id, 'TAP', 'deals_strip');
-              await setNavShop(shop);
-              router.push({
-                pathname: '/member-shop-details',
-                params: { shopId: String(shop.id), categoryId: '', source: 'member' },
-              });
-            }}
-          />
-
-
           {/* CATEGORIES */}
-          <View style={styles.dashboardSection}>
+          <View style={[styles.dashboardSection, styles.categorySection]}>
+            <LinearGradient
+              pointerEvents="none"
+              colors={['#FFF7EF', '#FFF0F5', '#F1F2FF']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFillObject}
+            />
 
             {/* TITLE ROW */}
             <View style={[styles.sectionHeader, { marginTop: 0 }]}>
@@ -1117,22 +1159,31 @@ export default function MemberDashboard() {
                 <View key={`col-${columnIndex}`} style={styles.categoryColumn}>
                   {column.map((category, rowIndex) => {
                     const index = columnIndex * 2 + rowIndex;
+                    const cardEntry = getCategoryCardEntry(category.id);
                     return (
-                      <TouchableOpacity
+                      <Animated.View
                         key={category.id}
-                        style={styles.categoryCard}
-                        onPress={() => handleCategoryClick(category)}
-                        activeOpacity={0.8}
+                        style={{ transform: [{ translateY: cardEntry.floatY }, { scale: cardEntry.pressScale }] }}
                       >
-                        <View style={styles.categoryImageContainer}>
-                          <Image
-                            source={getCategoryImage(category, index)}
-                            style={styles.categoryImage}
-                            resizeMode="cover"
-                          />
-                        </View>
-                        <Text style={styles.categoryName} numberOfLines={2}>{category.name}</Text>
-                      </TouchableOpacity>
+                        <Pressable
+                          style={styles.categoryCard}
+                          onPress={() => handleCategoryClick(category)}
+                          onPressIn={() => animateCategoryInteraction(cardEntry, true)}
+                          onPressOut={() => animateCategoryInteraction(cardEntry, false)}
+                          onHoverIn={() => animateCategoryInteraction(cardEntry, true)}
+                          onHoverOut={() => animateCategoryInteraction(cardEntry, false)}
+                          accessibilityRole="button"
+                        >
+                          <View style={styles.categoryImageContainer}>
+                            <Image
+                              source={getCategoryImage(category, index)}
+                              style={styles.categoryImage}
+                              resizeMode="cover"
+                            />
+                          </View>
+                          <Text style={styles.categoryName} numberOfLines={2}>{category.name}</Text>
+                        </Pressable>
+                      </Animated.View>
                     );
                   })}
                 </View>
@@ -1184,10 +1235,42 @@ export default function MemberDashboard() {
             <View style={styles.dashboardSection}>
               <View style={[styles.sectionHeader, { marginTop: 0 }]}>
                 <GradientSectionHeading style={styles.sectionTitle}>INtown Privilege Nearby Shops</GradientSectionHeading>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Scroll nearby shops left"
+                    style={styles.nearbyScrollButton}
+                    onPress={() => {
+                      const offset = Math.max(0, nearbyShopsOffsetRef.current - 280);
+                      nearbyShopsDirectionRef.current = -1;
+                      nearbyShopsOffsetRef.current = offset;
+                      nearbyShopsListRef.current?.scrollToOffset({ offset, animated: true });
+                    }}
+                  >
+                    <Ionicons name="chevron-back" size={18} color="#FF5900" />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Scroll nearby shops right"
+                    style={styles.nearbyScrollButton}
+                    onPress={() => {
+                      const offset = Math.min(nearbyShopsMaxOffsetRef.current, nearbyShopsOffsetRef.current + 280);
+                      nearbyShopsDirectionRef.current = 1;
+                      nearbyShopsOffsetRef.current = offset;
+                      nearbyShopsListRef.current?.scrollToOffset({ offset, animated: true });
+                    }}
+                  >
+                    <Ionicons name="chevron-forward" size={18} color="#FF5900" />
+                  </TouchableOpacity>
+                </View>
               </View>
 
               <FlatList
+                ref={nearbyShopsListRef}
                 horizontal
+                onLayout={(event) => {
+                  nearbyShopsViewportWidthRef.current = event.nativeEvent.layout.width;
+                }}
                 data={sortSpecialOffersFirst(nearbyShops)}
                 keyExtractor={(shop, index) => 'merchant-' + shop.id + '-' + index}
                 showsHorizontalScrollIndicator={false}
@@ -1195,6 +1278,13 @@ export default function MemberDashboard() {
                 initialNumToRender={4}
                 maxToRenderPerBatch={4}
                 windowSize={5}
+                onScroll={(event) => {
+                  nearbyShopsOffsetRef.current = event.nativeEvent.contentOffset.x;
+                }}
+                scrollEventThrottle={32}
+                onContentSizeChange={(width) => {
+                  nearbyShopsMaxOffsetRef.current = Math.max(0, width - nearbyShopsViewportWidthRef.current);
+                }}
                 renderItem={({ item: shop, index }) => {
                   return (
                   <NearbyMerchantCard
@@ -1422,7 +1512,7 @@ export default function MemberDashboard() {
             </TouchableOpacity>
           </Animated.View>
         )}
-      </View>
+      </LinearGradient>
 
       {/* Location Selection Modal */}
       <Modal
@@ -1526,20 +1616,43 @@ export default function MemberDashboard() {
 }
 
 const styles = StyleSheet.create({
-  dashboardSection: { paddingHorizontal: 16, marginTop: 12 },
+  dashboardSection: { paddingHorizontal: 18, marginTop: 20 },
+  nearbyScrollButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFF0E6',
+  },
+  categorySection: {
+    marginHorizontal: 12,
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 2,
+    borderRadius: 26,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.9)',
+    backgroundColor: '#FFF6EF',
+  },
   container: { 
     flex: 1, 
-    backgroundColor: "rgba(248,247,245,1)", 
+    backgroundColor: '#FFF9F5',
   },
 
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingTop: 8,
+    paddingTop: 10,
     paddingBottom: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
+    minHeight: 72,
+    backgroundColor: '#FFFDFC',
+    overflow: 'hidden',
   },
+  headerArc: { position: 'absolute', top: -48, right: -38, width: 280, height: 128, borderRadius: 110, transform: [{ rotate: '-17deg' }], opacity: 0.88 },
   rightContainer: {
     display: 'flex',
     flexDirection: 'row',
@@ -1654,9 +1767,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
-    borderRadius: 24,
+    borderRadius: 20,
     paddingHorizontal: 16,
-    height: 48,
+    height: 54,
+    borderWidth: 1,
+    borderColor: '#F1E7E2',
+    shadowColor: '#6B3D2E',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.07,
+    shadowRadius: 12,
+    elevation: 3,
   },
   searchIcon: { marginRight: 12 },
   searchInput: { flex: 1, fontSize: 16 },
@@ -1692,27 +1812,29 @@ const styles = StyleSheet.create({
     paddingRight: 12,
   },
   categoryColumn: {
-    width: 100,
+    width: 104,
     marginRight: 12,
     gap: 12,
   },
   categoryCard: {
-    width: 100,
+    width: 104,
     marginBottom: 0,
     alignItems: 'center',
   },
   categoryImageContainer: {
-    width: 100,
-    height: 100,
-    borderRadius: 16,
+    width: 104,
+    height: 104,
+    borderRadius: 22,
     overflow: 'hidden',
-    backgroundColor: '#f0f0f0',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.9)',
     position: 'relative',
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowOffset: { width: 0, height: 4 },
-    shadowRadius: 8,
-    elevation: 5,
+    shadowColor: '#6B3D6D',
+    shadowOpacity: 0.12,
+    shadowOffset: { width: 0, height: 5 },
+    shadowRadius: 12,
+    elevation: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1729,12 +1851,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.4)',
   },
   categoryName: {
-    color: '#1A1A1A',
+    color: '#17143B',
     textAlign: 'center',
-    fontWeight: '600',
+    fontWeight: '700',
     fontSize: 11,
     marginTop: 6,
-    width: 100,
+    width: 104,
     height: 28,
   },
 
@@ -1860,8 +1982,9 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   viewAll: {
-    color: "#FF8C00",
-    fontWeight: "600",
+    color: '#F15A24',
+    fontWeight: '700',
+    fontSize: 13,
   },
   viewAllText: {
     fontSize: 14,
@@ -2288,16 +2411,8 @@ const styles = StyleSheet.create({
   },
 
   // ===== MEMBER CAROUSEL STYLES =====
-  carouselWrapper: {
-    marginTop: 12,
-    marginBottom: 8,
-  },
-
-  carouselSlide: {
-    width: SLIDE_WIDTH,
-    alignItems: 'center',
-  },
-
+  carouselWrapper: { marginTop: 12, marginBottom: 8 },
+  carouselSlide: { width: SLIDE_WIDTH, alignItems: 'center' },
   carouselImage: {
     width: SLIDE_WIDTH - 32,
     maxHeight: 'fit-content' as any,
@@ -2305,25 +2420,10 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: '#eee',
   },
-
-  carouselDots: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    marginTop: 8,
-  },
-
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 8,
-    backgroundColor: '#ddd',
-    marginHorizontal: 4,
-  },
-
-  dotActive: {
-    backgroundColor: '#FF8C00',
-  },
-  // =================================
+  carouselDots: { flexDirection: 'row', justifyContent: 'center', marginTop: 8 },
+  dot: { width: 8, height: 8, borderRadius: 8, backgroundColor: '#ddd', marginHorizontal: 4 },
+  dotActive: { backgroundColor: '#FF8C00' },
+  // ================================
 
   // Location Modal Styles
   locationModalContainer: {
@@ -2513,10 +2613,12 @@ const styles = StyleSheet.create({
 
   locationIconBox: {
     flexShrink: 0,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#FFE8D6',
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: '#FFF0E7',
+    borderWidth: 1,
+    borderColor: '#FFE0CE',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 10,
@@ -2525,7 +2627,7 @@ const styles = StyleSheet.create({
   locationLabel: {
     fontSize: 11,
     lineHeight: 15,
-    color: '#999',
+    color: '#8C7A73',
     fontWeight: '600',
   },
 
@@ -2533,7 +2635,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 21,
     fontWeight: "700",
-    color: "#0F172A",
+    color: '#1B1938',
   },
   locationCityText: {
     fontSize: 11,

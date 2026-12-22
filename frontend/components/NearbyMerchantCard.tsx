@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image, Animated, Easing, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Image, Animated, Easing, Platform, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { extractImageUrls } from '../utils/api';
@@ -39,6 +39,8 @@ export const sortSpecialOffersFirst = (shops: any[]) =>
 // Horizontal "nearby shops" card used on the member & dual dashboards.
 // Merchants with an active special offer get a highlighted treatment (ribbon, green frame, offer pill).
 export const NearbyMerchantCard = ({ shop, onPress, testID }: Props) => {
+  const { width: viewportWidth } = useWindowDimensions();
+  const cardWidth = Math.min(220, Math.max(160, viewportWidth * 0.165));
   const urls = extractImageUrls(shop.image ?? shop.s3ImageUrl);
   const imageUri = urls[0] ?? (typeof shop.image === 'string' ? shop.image : null);
   const shopName = shop.businessName || shop.shopName || shop.contactName || 'Shop';
@@ -54,14 +56,14 @@ export const NearbyMerchantCard = ({ shop, onPress, testID }: Props) => {
   const cardScale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.012] });
 
   return (
-    <Animated.View style={styles.wrap} testID={special ? `nearby-merchant-pulse-${shop.id}` : undefined}>
+    <Animated.View style={[styles.wrap, { width: cardWidth }]} testID={special ? `nearby-merchant-pulse-${shop.id}` : undefined}>
     <TouchableOpacity
-      style={[styles.card, special && styles.cardSpecial]}
+      style={[styles.card, { width: cardWidth }, special && styles.cardSpecial]}
       activeOpacity={0.9}
       onPress={() => onPress(shop)}
       testID={testID ?? `nearby-merchant-${shop.id}`}
     >
-      <View style={styles.imageWrapper}>
+      <View style={[styles.imageWrapper, { height: Math.max(84, cardWidth * 0.52) }]}>
         {heroUri ? (
           <Image source={{ uri: heroUri }} style={styles.image} resizeMode="cover" testID={offerImage ? `nearby-merchant-offer-image-${shop.id}` : undefined} />
         ) : (
