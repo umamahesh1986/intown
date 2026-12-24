@@ -1,4 +1,3 @@
-import { authenticateWallet } from '../utils/walletApi';
 import {
   View,
   Text,
@@ -17,7 +16,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
 
 import { useAuthStore } from "../store/authStore";
-import { searchUserByPhone, determineUserRole, sendOtpApi } from "../utils/api";
+import { searchUserByPhone, determineUserRole, sendOtpApi, verifyOtpApi } from "../utils/api";
 
 // SMS auto-read (Android only)
 let OtpVerify: any = null;
@@ -343,8 +342,11 @@ export default function OTPScreen() {
 
     try {
       const mobileNumber = toApiPhone(phone || "");
-      const response = await authenticateWallet(mobileNumber, code);
-      const userId = response.customer?.customerId ?? response.merchant?.merchantId ?? response.userId ?? response.user?.id ?? `user_${Date.now()}`;
+      const response = await verifyOtpApi(mobileNumber, code);
+      if (response?.success === false) {
+        throw new Error(response.message || "OTP verification failed. Invalid or expired OTP.");
+      }
+      const userId = response?.customer?.customerId ?? response?.customer?.id ?? response?.merchant?.merchantId ?? response?.merchant?.id ?? response?.userId ?? response?.user?.id ?? `user_${Date.now()}`;
       await processVerifiedUser(String(userId));
     } catch (err: any) {
       shake();
