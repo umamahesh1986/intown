@@ -300,10 +300,10 @@ export default function MemberDashboard() {
   const [carouselIndex, setCarouselIndex] = useState(0);
   const carouselRef = useRef<ScrollView | null>(null);
   const categoriesScrollRef = useRef<ScrollView | null>(null);
-  const categoryCardEntries = useRef(new Map<string, { floatY: Animated.Value; pressScale: Animated.Value }>()).current;
+  const categoryCardEntries = useRef(new Map<string, { floatY: Animated.Value; pressScale: Animated.Value; entrance: Animated.Value }>()).current;
   const getCategoryCardEntry = (id: string | number) => {
     const key = String(id);
-    if (!categoryCardEntries.has(key)) categoryCardEntries.set(key, { floatY: new Animated.Value(0), pressScale: new Animated.Value(1) });
+    if (!categoryCardEntries.has(key)) categoryCardEntries.set(key, { floatY: new Animated.Value(0), pressScale: new Animated.Value(1), entrance: new Animated.Value(0) });
     return categoryCardEntries.get(key)!;
   };
   const animateCategoryInteraction = (entry: { floatY: Animated.Value; pressScale: Animated.Value }, active: boolean) => {
@@ -324,6 +324,19 @@ export default function MemberDashboard() {
       }),
     ]).start();
   };
+  useEffect(() => {
+    categories.forEach((category, index) => {
+      const entry = getCategoryCardEntry(category.id);
+      entry.entrance.setValue(0);
+      Animated.timing(entry.entrance, {
+        toValue: 1,
+        delay: Math.min(index * 35, 420),
+        duration: 420,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    });
+  }, [categories]);
   const nearbyRequestId = useRef(0);
   const nearbyLoaded = useRef<{ key: string; at: number } | null>(null);
 
@@ -922,12 +935,12 @@ export default function MemberDashboard() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <LinearGradient colors={['#FFF9F6', '#F8F5FF', '#FFF5E9']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flex: 1 }}>
+      <LinearGradient colors={['#FFFCF8', '#FFF6EC', '#FFF9F4']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flex: 1 }}>
         <ScrollView ref={contentScrollRef} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 28 }}>
 
 
           {/* HEADER */}
-          <LinearGradient colors={['#FFFDFC', '#FFF3F3', '#FFF0DC']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.header}>
+          <LinearGradient colors={['#FFFDF9', '#FFF4E8', '#FFE8D2']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.header}>
             <LinearGradient pointerEvents="none" colors={['#FFD987', '#FF9E21', '#FF6B00']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.headerArc} />
           
             {/* LOCATION */}
@@ -936,7 +949,7 @@ export default function MemberDashboard() {
               onPress={() => setShowLocationModal(true)}
             >
               <View style={styles.locationIconBox}>
-              <Image source={require('../assets/branding/icon.png')} style={{ width: 42, height: 42, borderRadius: 12 }} />
+              <Image source={require('../assets/branding/icon.png')} style={{ width: 42, height: 42, borderRadius: 12 }} resizeMode="contain" />
               </View>
 
               <View style={styles.locationCopy}>
@@ -967,7 +980,7 @@ export default function MemberDashboard() {
                 }}
               >
                 {profileImage ? (
-                  <Image source={{ uri: profileImage }} style={{ width: 36, height: 36, borderRadius: 18 }} />
+                  <Image source={{ uri: profileImage }} style={{ width: 36, height: 36, borderRadius: 18 }} resizeMode="contain" />
                 ) : (
                   <Ionicons name="person-outline" size={22} color="#FF8C00" />
                 )}
@@ -1090,7 +1103,7 @@ export default function MemberDashboard() {
             >
               {MEMBER_CAROUSEL_IMAGES.map((img, index) => (
                 <View key={index} style={styles.carouselSlide}>
-                  <Image source={img} style={styles.carouselImage} />
+                  <Image source={img} style={styles.carouselImage} resizeMode="contain" />
                 </View>
               ))}
             </ScrollView>
@@ -1130,7 +1143,7 @@ export default function MemberDashboard() {
           <View style={[styles.dashboardSection, styles.categorySection]}>
             <LinearGradient
               pointerEvents="none"
-              colors={['#FFF7EF', '#FFF0F5', '#F1F2FF']}
+              colors={['#FFF8F0', '#FFF1DF', '#FFF9F4']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={StyleSheet.absoluteFillObject}
@@ -1163,7 +1176,14 @@ export default function MemberDashboard() {
                     return (
                       <Animated.View
                         key={category.id}
-                        style={{ transform: [{ translateY: cardEntry.floatY }, { scale: cardEntry.pressScale }] }}
+                        style={{
+                          opacity: cardEntry.entrance,
+                          transform: [
+                            { translateY: cardEntry.entrance.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) },
+                            { translateY: cardEntry.floatY },
+                            { scale: cardEntry.pressScale },
+                          ],
+                        }}
                       >
                         <Pressable
                           style={styles.categoryCard}
@@ -1178,7 +1198,7 @@ export default function MemberDashboard() {
                             <Image
                               source={getCategoryImage(category, index)}
                               style={styles.categoryImage}
-                              resizeMode="cover"
+                              resizeMode="contain"
                             />
                           </View>
                           <Text style={styles.categoryName} numberOfLines={2}>{category.name}</Text>
@@ -1289,6 +1309,7 @@ export default function MemberDashboard() {
                   return (
                   <NearbyMerchantCard
                     shop={shop}
+                    memberStyle
                     testID={`nearby-merchant-${shop.id}-${index}`}
                     onPress={async (s) => {
                       if (hasSpecialOffer(s)) trackOfferEvent(s.id, 'TAP', 'shop_list');
@@ -1324,6 +1345,7 @@ export default function MemberDashboard() {
               <Image
                 source={BRAND_LOGO}
                 style={styles.supportLogo}
+                resizeMode="contain"
               />
               <Text style={styles.supportTitle}>INtown Customer Support</Text>
               <Text style={styles.supportText}>Phone: 9390932585</Text>
@@ -1406,6 +1428,7 @@ export default function MemberDashboard() {
                 <Image
                   source={getProfileImageSource(profileImage) as any}
                   style={styles.panelAvatar}
+                  resizeMode="contain"
                 />
               ) : (
                 <View style={styles.panelAvatarPlaceholder}>
@@ -1623,7 +1646,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FFF0E6',
+    backgroundColor: '#FFF0E2',
   },
   categorySection: {
     marginHorizontal: 12,
@@ -1633,12 +1656,12 @@ const styles = StyleSheet.create({
     borderRadius: 26,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.9)',
-    backgroundColor: '#FFF6EF',
+    borderColor: '#FFE5D0',
+    backgroundColor: '#FFFAF5',
   },
   container: { 
     flex: 1, 
-    backgroundColor: '#FFF9F5',
+    backgroundColor: '#FFFCF8',
   },
 
   header: {
@@ -1771,8 +1794,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     height: 54,
     borderWidth: 1,
-    borderColor: '#F1E7E2',
-    shadowColor: '#6B3D2E',
+    borderColor: '#F4DCC8',
+    shadowColor: '#A84A09',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.07,
     shadowRadius: 12,
@@ -1793,7 +1816,7 @@ const styles = StyleSheet.create({
   },
   animatedPlaceholderWord: {
     ...FontStylesWithFallback.body,
-    color: '#FF8C00',
+    color: '#F15A00',
     fontWeight: '500',
   },
 
@@ -1828,9 +1851,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.9)',
+    borderColor: '#FFE5D0',
     position: 'relative',
-    shadowColor: '#6B3D6D',
+    shadowColor: '#B74D0A',
     shadowOpacity: 0.12,
     shadowOffset: { width: 0, height: 5 },
     shadowRadius: 12,

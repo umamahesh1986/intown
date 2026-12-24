@@ -89,7 +89,7 @@ export const OfferShareCard = forwardRef<View, OfferShareCardProps>(
             <Image
               source={{ uri: imageUrl! }}
               style={styles.banner}
-              resizeMode="cover"
+              resizeMode="contain"
               onLoad={() => onImageReady?.(true)}
               onError={() => { setImgFailed(true); onImageReady?.(true); }}
               testID="offer-share-card-image"

@@ -144,8 +144,7 @@ export default function CommonBottomTabs({ tabs }: CommonBottomTabsProps) {
         const isActive = isTabActive(tab);
         
         // Fix: Explicitly cast the icon name to any for Ionicons compatibility
-        const passTab = pathname === '/member-card' && tab.name === 'Privilege';
-        const iconName = (isActive && !passTab ? tab.icon : `${tab.icon}-outline`) as any;
+        const iconName = (isActive ? tab.icon : `${tab.icon}-outline`) as any;
         const unread = unreadFor(tab.link);
 
         return (
@@ -161,7 +160,6 @@ export default function CommonBottomTabs({ tabs }: CommonBottomTabsProps) {
                 size={24} 
                 color={isActive ? INTOWN_ORANGE : '#666'} 
               />
-              {passTab && <View style={{ position: 'absolute', top: -3, right: -3, width: 7, height: 7, borderRadius: 4, backgroundColor: INTOWN_ORANGE, borderWidth: 1, borderColor: '#FFF' }} />}
               {unread > 0 && (
                 <View style={styles.tabBadge} testID={`bottom-tab-badge-${tab.name.toLowerCase()}`}>
                   <Text style={styles.tabBadgeText}>{unread > 9 ? '9+' : unread}</Text>
@@ -171,6 +169,7 @@ export default function CommonBottomTabs({ tabs }: CommonBottomTabsProps) {
             <Text style={[styles.tabLabel, { color: isActive ? INTOWN_ORANGE : '#666' }]}>
               {tab.name}
             </Text>
+            {isActive && <View style={styles.activeIndicator} />}
           </TouchableOpacity>
         );
       })}
@@ -183,20 +182,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     backgroundColor: 'rgba(255,255,255,0.96)',
     borderWidth: 1,
-    borderColor: '#F6E5DC',
+    borderColor: '#FFDCC0',
     borderRadius: 30,
     justifyContent: 'space-around',
     alignItems: 'center',
     marginHorizontal: 16,
     marginBottom: 8,
     elevation: 12,
-    shadowColor: '#8E3D61',
+    shadowColor: '#B94E12',
     shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.15,
+    shadowOpacity: 0.12,
     shadowRadius: 12,
   },
   tabItem: { alignItems: 'center', flex: 1 },
   tabItemActive: { transform: [{ translateY: -2 }] },
+  activeIndicator: { width: 34, height: 3, borderRadius: 2, backgroundColor: INTOWN_ORANGE, marginTop: 3 },
   iconWrap: { position: 'relative' },
   tabBadge: {
     position: 'absolute',

@@ -620,7 +620,7 @@ export default function MerchantDashboard() {
             onPress={() => setShowLocationModal(true)}
           >
             <View style={styles.locationIconBox}>
-            <Image source={require('../assets/branding/icon.png')} style={{ width: 32, height: 32, borderRadius: 7 }} />
+            <Image source={require('../assets/branding/icon.png')} style={{ width: 32, height: 32, borderRadius: 7 }} resizeMode="contain" />
             </View>
 
             <View style={styles.locationCopy}>
@@ -646,7 +646,7 @@ export default function MerchantDashboard() {
               }}
             >
               {profileImage ? (
-                <Image source={{ uri: profileImage }} style={{ width: 36, height: 36, borderRadius: 18 }} />
+                <Image source={{ uri: profileImage }} style={{ width: 36, height: 36, borderRadius: 18 }} resizeMode="contain" />
               ) : (
                 <Ionicons name="person-outline" size={22} color="#FF8A00" />
               )}
@@ -674,7 +674,7 @@ export default function MerchantDashboard() {
           >
             {MERCHANT_CAROUSEL_IMAGES.map((img, index) => (
               <View key={index} style={styles.carouselSlide}>
-                <Image source={img} style={styles.carouselImage} />
+                <Image source={img} style={styles.carouselImage} resizeMode="contain" />
               </View>
             ))}
           </ScrollView>
@@ -694,7 +694,7 @@ export default function MerchantDashboard() {
         {/* === END MERCHANT CAROUSEL === */}
 
         {/* Shop Details Card */}
-        <MerchantProfileHeader name={merchantShop.name} category={merchantShop.category} years={merchantDetails?.fromYears} onPress={() => router.push({ pathname: '/account', params: { from: 'merchant' } })} />
+        <MerchantProfileHeader name={merchantShop.name} category={merchantShop.category} years={merchantDetails?.fromYears} merchantStyle onPress={() => router.push({ pathname: '/account', params: { from: 'merchant' } })} />
 
         {/* Description Section */}
         {/* <View style={{ paddingHorizontal: 16, marginTop: 10 }}>
@@ -1091,7 +1091,7 @@ export default function MerchantDashboard() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f8f7f5',
+    backgroundColor: '#FFFAF5',
   },
   header: {
     flexDirection: 'row',
@@ -1100,9 +1100,9 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 8,
     paddingHorizontal: 16,
-    backgroundColor: '#f8f7f5',
+    backgroundColor: '#FFF8F0',
     borderBottomWidth: 1,
-    borderBottomColor: '#EEEEEE',
+    borderBottomColor: '#F4D8BE',
   },
   rightContainer: {
     display: 'flex',
@@ -1125,7 +1125,7 @@ const styles = StyleSheet.create({
   locationText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#FF8A00',
+    color: '#E85D04',
     flex: 1,
   },
   welcomeText: {
@@ -1284,7 +1284,7 @@ const styles = StyleSheet.create({
 
   shopImageCarousel: {
     height: '100%',
-    resizeMode: 'cover',
+    resizeMode: 'contain',
   },
 
 
@@ -1347,10 +1347,12 @@ const styles = StyleSheet.create({
     paddingVertical: 18,
     marginHorizontal: 6,
     borderRadius: 18,
-    shadowColor: '#000',
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
+    borderWidth: 1,
+    borderColor: '#F5E2D1',
+    shadowColor: '#A64D15',
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 5 },
     elevation: 6,
   },
   summaryLabel: {
@@ -1372,8 +1374,8 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 16, // Important for edge spacing
     borderBottomWidth: 1,
-    borderBottomColor: '#F0F0F0',
-    backgroundColor: '#FFF',
+    borderBottomColor: '#F3E6D9',
+    backgroundColor: '#FFFEFC',
   },
   transactionLeft: {
     flexDirection: 'column',
@@ -1653,7 +1655,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: "#FFE8D6",
+    backgroundColor: "#FFF0E2",
     justifyContent: "center",
     alignItems: "center",
     marginRight: 10,
@@ -1684,7 +1686,7 @@ const styles = StyleSheet.create({
     height: 36,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: "#F1DDCC",
     backgroundColor: "#FFFFFF",
     justifyContent: "center",
     alignItems: "center",
@@ -1736,17 +1738,19 @@ const styles = StyleSheet.create({
     marginTop: 6
   },
   transactionsCard: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#FFFEFC",
     marginHorizontal: 16,
     marginTop: 16,
     marginBottom: 0,
     borderRadius: 20,
     paddingVertical: 10,
     paddingBottom: 20,
-    shadowColor: "#000",
-    shadowOpacity: 0.12,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
+    borderWidth: 1,
+    borderColor: '#F3DDC8',
+    shadowColor: "#A64D15",
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
     elevation: 5
   },
 

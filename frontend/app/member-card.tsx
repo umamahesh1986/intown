@@ -118,7 +118,7 @@ export default function MemberCardScreen() {
             <LinearGradient colors={['#FFA333', '#FF890E', '#E56300']} locations={[0, 0.48, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.card} testID="privilege-pass">
               <View style={styles.brandRow}><View style={styles.star}><Ionicons name="star" size={13} color="#FFF" /></View><Text style={styles.brand}>INTOWN PRIVILEGE ACCESS</Text><Ionicons name="wifi" size={20} color="#FFF" style={{ transform: [{ rotate: '0deg' }] }} /></View>
               <View style={styles.identity}>
-                <View style={styles.avatarRing}><View style={styles.avatarInner}>{pass.image ? <Image source={{ uri: pass.image }} style={styles.avatar} onError={() => setPass(current => current ? { ...current, image: null } : current)} /> : <Ionicons name="person" size={43} color="#FFF" />}</View><View style={styles.verified}><Ionicons name={validity.expired ? 'time' : 'checkmark'} size={15} color="#FFF" /></View></View>
+                <View style={styles.avatarRing}><View style={styles.avatarInner}>{pass.image ? <Image source={{ uri: pass.image }} style={styles.avatar} resizeMode="contain" onError={() => setPass(current => current ? { ...current, image: null } : current)} /> : <Ionicons name="person" size={43} color="#FFF" />}</View><View style={styles.verified}><Ionicons name={validity.expired ? 'time' : 'checkmark'} size={15} color="#FFF" /></View></View>
                 <Text style={styles.name}>{pass.name}</Text>
                 <View style={styles.status}><Text style={styles.statusText}>{validity.expired ? 'Pass Expired' : pass.role === 'merchant' ? 'Merchant Account' : 'Active Member'}</Text></View>
               </View>

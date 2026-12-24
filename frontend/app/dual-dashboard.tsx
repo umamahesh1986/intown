@@ -896,7 +896,7 @@ export default function DualDashboard() {
           onPress={() => setShowLocationModal(true)}
         >
           <View style={styles.locationIconCircle}>
-            <Image source={require('../assets/branding/icon.png')} style={{ width: 32, height: 32, borderRadius: 7 }} />
+            <Image source={require('../assets/branding/icon.png')} style={{ width: 32, height: 32, borderRadius: 7 }} resizeMode="contain" />
           </View>
 
           <View style={styles.locationTextContainer}>
@@ -926,7 +926,7 @@ export default function DualDashboard() {
             }}
           >
             {profileImage ? (
-              <Image source={{ uri: profileImage }} style={{ width: 36, height: 36, borderRadius: 18 }} />
+              <Image source={{ uri: profileImage }} style={{ width: 36, height: 36, borderRadius: 18 }} resizeMode="contain" />
             ) : (
               <Ionicons name="person-outline" size={20} color="#FF8A00" />
             )}
@@ -960,7 +960,7 @@ export default function DualDashboard() {
             <View style={styles.userPanelHeader}>
               <View style={styles.panelAvatarPlaceholder}>
                 {profileImage ? (
-                  <Image source={{ uri: profileImage }} style={{ width: 40, height: 40, borderRadius: 20 }} />
+                  <Image source={{ uri: profileImage }} style={{ width: 40, height: 40, borderRadius: 20 }} resizeMode="contain" />
                 ) : (
                   <Ionicons name="person" size={22} color="#fff" />
                 )}
@@ -1287,7 +1287,7 @@ export default function DualDashboard() {
                               <Image
                                 source={getCategoryImage(category, index)}
                                 style={styles.categoryImage}
-                                resizeMode="cover"
+                                resizeMode="contain"
                               />
                             )}
                           </View>
@@ -1437,6 +1437,7 @@ export default function DualDashboard() {
             <Image
               source={BRAND_LOGO}
               style={styles.supportLogo}
+              resizeMode="contain"
             />
             <Text style={styles.supportTitle}>INtown Customer Support</Text>
             <Text style={styles.supportText}>Phone: 9390932585</Text>
@@ -2412,7 +2413,7 @@ const styles = StyleSheet.create({
   },
   merchantImage: {
     height: 200,
-    resizeMode: 'cover',
+    resizeMode: 'contain',
   },
   merchantImagePlaceholder: {
     width: '100%',

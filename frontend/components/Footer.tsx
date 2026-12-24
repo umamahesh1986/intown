@@ -79,7 +79,7 @@ const contactSupport = () => {
   return (
     <View>
 
-      <View style={styles.footer}>
+      <View style={[styles.footer, dashboardType === 'merchant' && styles.merchantFooter, dashboardType === 'user' && styles.userFooter]}>
 
         {/* <Text style={styles.title}>InTown</Text>
 
@@ -94,7 +94,7 @@ Local Stores. Real Savings.
   style={styles.iconButton}
   onPress={() => Linking.openURL('https://www.intownlocal.com/')}
 >
-  <Ionicons name="globe-outline" size={26} color="#556575" />
+  <Ionicons name="globe-outline" size={26} color={dashboardType === 'merchant' ? '#C4540A' : '#556575'} />
 </TouchableOpacity>
 
           <TouchableOpacity
@@ -102,11 +102,11 @@ Local Stores. Real Savings.
             onPress={() => setShowShareModal(true)}
             testID="footer-share-btn"
           >
-            <Ionicons name="share-social-outline" size={26} color="#556575" />
+            <Ionicons name="share-social-outline" size={26} color={dashboardType === 'merchant' ? '#C4540A' : '#556575'} />
           </TouchableOpacity>
 
          <TouchableOpacity style={styles.iconButton} onPress={openSupportEmail}>
-  <Ionicons name="mail-outline" size={26} color="#556575" />
+  <Ionicons name="mail-outline" size={26} color={dashboardType === 'merchant' ? '#C4540A' : '#556575'} />
 </TouchableOpacity>
 
         </View>
@@ -267,6 +267,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#F3F6F9',
     alignItems: 'center',
     paddingVertical: 36,
+  },
+  merchantFooter: {
+    backgroundColor: '#FFF7ED',
+    borderTopWidth: 1,
+    borderTopColor: '#F4D6B8',
+  },
+  userFooter: {
+    backgroundColor: 'transparent',
   },
   socialContainer: {
     flexDirection: 'row',

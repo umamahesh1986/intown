@@ -524,7 +524,7 @@ export default function MemberShopDetails() {
 
   const renderShopImageCarousel = () => {
     if (shopImages.length === 0) {
-      return <Image source={PROMO_HERO} style={styles.promoHero} resizeMode="cover" testID="shop-hero-promo" />;
+      return <Image source={PROMO_HERO} style={styles.promoHero} resizeMode="contain" testID="shop-hero-promo" />;
     }
     return (
       <>
@@ -548,6 +548,7 @@ export default function MemberShopDetails() {
               <Image
                 source={{ uri: img }}
                 style={[styles.shopImageFull, { width: SHOP_IMAGE_WIDTH }]}
+                resizeMode="contain"
               />
             </TouchableOpacity>
           ))}
@@ -824,7 +825,7 @@ export default function MemberShopDetails() {
           <View style={styles.savingsCard} testID="special-offer-card">
             {!!specialOfferImage && (
               <View style={styles.savingsImageWrap}>
-                <Image source={{ uri: specialOfferImage }} style={styles.savingsImage} resizeMode="cover" testID="special-offer-image" />
+                <Image source={{ uri: specialOfferImage }} style={styles.savingsImage} resizeMode="contain" testID="special-offer-image" />
                 <View style={styles.savingsTag}>
                   <Text style={styles.savingsTagText}>FESTIVE BONANZA</Text>
                 </View>

@@ -1626,7 +1626,7 @@ export default function RegisterMerchant() {
                       <Image
                         source={{ uri: uri }}
                         style={styles.imageThumb}
-                        resizeMode="cover"
+                        resizeMode="contain"
                       />
                       <TouchableOpacity
                         style={styles.removeImageButton}

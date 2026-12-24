@@ -34,7 +34,7 @@ export const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   promoHero: { width: '100%', height: 250 },
-  shopImageFull: { width: '100%', height: 250, resizeMode: 'cover' },
+  shopImageFull: { width: '100%', height: 250, resizeMode: 'contain' },
   shopArrow: {
     position: 'absolute',
     top: '50%',

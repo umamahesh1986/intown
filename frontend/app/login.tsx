@@ -35,7 +35,7 @@ const BackgroundContent = React.memo(function BackgroundContent() {
           position: 'absolute',
           width: '100%',
           height: '100%',
-          objectFit: 'cover',
+          objectFit: 'contain',
           top: 0,
           left: 0,
           zIndex: -1,
@@ -49,7 +49,7 @@ const BackgroundContent = React.memo(function BackgroundContent() {
       <Video
         source={{ uri: VIDEO_URL }}
         style={StyleSheet.absoluteFill}
-        resizeMode={ResizeMode.COVER}
+        resizeMode={ResizeMode.CONTAIN}
         shouldPlay
         isLooping
         isMuted

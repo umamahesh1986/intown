@@ -14,8 +14,8 @@ export function MerchantOrderHistoryLink() {
   </TouchableOpacity>;
 }
 const styles = StyleSheet.create({
-  card: { marginHorizontal: 16, marginTop: 16, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#FFF', borderRadius: 20, borderWidth: 1, borderColor: '#FFE1BE' },
-  icon: { width: 44, height: 44, borderRadius: 15, backgroundColor: '#FF8A00', alignItems: 'center', justifyContent: 'center' },
-  action: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#FFF3E3', alignItems: 'center', justifyContent: 'center' },
+  card: { marginHorizontal: 16, marginTop: 16, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#FFFEFC', borderRadius: 20, borderWidth: 1, borderColor: '#F4D8BE', shadowColor: '#A64D15', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.08, shadowRadius: 9, elevation: 2 },
+  icon: { width: 44, height: 44, borderRadius: 15, backgroundColor: '#F36C0A', alignItems: 'center', justifyContent: 'center' },
+  action: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#FFF0E2', alignItems: 'center', justifyContent: 'center' },
   subtitle: { fontSize: 12, lineHeight: 18, color: '#72819B', marginTop: 4 },
 });

@@ -1079,7 +1079,7 @@ export default function Account() {
         <View style={styles.profileCard}>
           <View style={styles.profileImageWrapper}>
             {pendingImageUri || profileImage ? (
-              <Image source={{ uri: pendingImageUri || profileImage! }} style={styles.profileImage} />
+              <Image source={{ uri: pendingImageUri || profileImage! }} style={styles.profileImage} resizeMode="contain" />
             ) : (
               <View style={styles.profilePlaceholder}>
                 <Ionicons name="person" size={40} color="#FF8A00" />
@@ -1247,7 +1247,7 @@ export default function Account() {
                 >
                   {shopImages.map((uri, idx) => (
                     <View key={`shop-${idx}`} style={styles.shopThumbWrap}>
-                      <Image source={{ uri }} style={styles.shopThumb} resizeMode="cover" />
+                      <Image source={{ uri }} style={styles.shopThumb} resizeMode="contain" />
                       {editing && (
                         <TouchableOpacity
                           style={styles.shopThumbRemove}
@@ -1296,7 +1296,7 @@ export default function Account() {
                       >
                         {pendingShopImages.map((uri, idx) => (
                           <View key={`pending-${idx}`} style={styles.shopThumbWrap}>
-                            <Image source={{ uri }} style={[styles.shopThumb, styles.pendingThumb]} resizeMode="cover" />
+                            <Image source={{ uri }} style={[styles.shopThumb, styles.pendingThumb]} resizeMode="contain" />
                             <TouchableOpacity
                               style={styles.shopThumbRemove}
                               onPress={() => handleRemovePendingShopImage(idx)}
@@ -1416,7 +1416,7 @@ export default function Account() {
                     <Image
                       source={{ uri: pendingOfferImageUri || specialOfferImageUrl || '' }}
                       style={styles.offerImagePreview}
-                      resizeMode="cover"
+                      resizeMode="contain"
                       testID="special-offer-image-preview"
                     />
                   ) : (

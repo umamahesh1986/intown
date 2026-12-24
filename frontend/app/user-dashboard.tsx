@@ -2,8 +2,7 @@ import { refreshProfileImage } from '../utils/profileImage';
 // user-dashboard.tsx
 import { useState, useEffect, useRef, useCallback } from 'react';
 import Footer from '../components/Footer';
-import { SavingsCalculator } from '../components/SavingsCalculator';
-import { ShopLocalCard } from '../components/ShopLocalCard';
+import { RewardsCard } from '../components/RewardsCard';
 import { NearbyOfferTag } from '../components/NearbyOfferTag';
 import { getActiveSpecialOffers } from '../utils/specialOffer';
 import { GradientSectionHeading } from '../components/GradientSectionHeading';
@@ -38,6 +37,7 @@ import {
 
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
@@ -153,7 +153,6 @@ export default function UserDashboard() {
 
   const [showRegistrationModal, setShowRegistrationModal] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
-  const [activeTab, setActiveTab] = useState<'customer' | 'merchant'>('customer');
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [placeholderIndex, setPlaceholderIndex] = useState(0);
@@ -264,10 +263,6 @@ export default function UserDashboard() {
   }, [carouselImages]);
 
   const stopCategoriesAutoScroll = () => { };
-  const categoryColumns = [];
-  for (let i = 0; i < categories.length; i += 2) {
-    categoryColumns.push(categories.slice(i, i + 2));
-  }
 
 
   useFocusEffect(useCallback(() => {
@@ -571,17 +566,25 @@ export default function UserDashboard() {
         message="Please log in to view your profile"
       />
       <View style={styles.container}>
+        <View pointerEvents="none" style={styles.footerBackdrop}>
+          <LinearGradient colors={['#FFF9F3', '#FFF1E3', '#FFE8D3']} style={StyleSheet.absoluteFillObject} />
+          <LinearGradient colors={['#FF8A00', '#FFB12B', '#FF8A00']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.footerSweepLeft} />
+          <LinearGradient colors={['#FFB12B', '#FF7900', '#FF8A00']} start={{ x: 1, y: 0 }} end={{ x: 0, y: 1 }} style={styles.footerSweepRight} />
+          <View style={styles.footerBackdropCenter} />
+        </View>
         <ScrollView ref={dashboardScrollRef} showsVerticalScrollIndicator={false}>
           {/* Header */}
 
           <View style={styles.headerRow}>
+
+            <Image source={require('../assets/branding/intown-logo.png')} style={styles.brandLogo} resizeMode="contain" />
 
             <TouchableOpacity
               style={styles.locationWrapper}
               onPress={() => setShowLocationModal(true)}
             >
               <View style={styles.locationIcon}>
-              <Image source={require('../assets/branding/icon.png')} style={{ width: 32, height: 32, borderRadius: 7 }} />
+                <Ionicons name="location" size={22} color="#F56B00" />
               </View>
 
               <View style={styles.locationCopy}>
@@ -614,7 +617,7 @@ export default function UserDashboard() {
                   style={styles.iconCircleActive}
                 >
                 {profileImage ? (
-                  <Image source={{ uri: profileImage }} style={{ width: 36, height: 36, borderRadius: 18 }} />
+                  <Image source={{ uri: profileImage }} style={{ width: 36, height: 36, borderRadius: 18 }} resizeMode="contain" />
                 ) : (
                   <Ionicons name="person-outline" size={20} color="#FF7A00" />
                 )}
@@ -623,6 +626,7 @@ export default function UserDashboard() {
             </View>
 
           </View>
+
 
           {/* Search Box */}
           <View style={styles.searchContainer}>
@@ -675,6 +679,17 @@ export default function UserDashboard() {
 
           </View>
 
+          <View style={styles.walletStrip}>
+            <TouchableOpacity style={styles.walletMain} onPress={() => router.push('/savings')} activeOpacity={0.85}>
+              <View style={styles.walletIcon}><Ionicons name="wallet" size={24} color="#FFF" /></View>
+              <View><Text style={styles.walletTitle}>INTOWN WALLET</Text><Text style={styles.walletAmount}>--</Text></View>
+            </TouchableOpacity>
+            <View style={styles.walletMetric}><Text style={styles.walletMetricLabel}>Savings</Text><Text style={styles.walletMetricValue}>{'\u20B9'}0</Text></View>
+            <View style={styles.walletMetric}><Text style={styles.walletMetricLabel}>Month</Text><Text style={styles.walletMetricValue}>{'\u20B9'}0</Text></View>
+            <View style={styles.walletMetric}><Text style={styles.walletMetricLabel}>Year</Text><Text style={styles.walletMetricValue}>{'\u20B9'}0</Text></View>
+            <TouchableOpacity style={styles.walletButton} onPress={() => router.push('/savings')}><Text style={styles.walletButtonText}>View Wallet</Text><Ionicons name="arrow-forward" size={16} color="#FFF" /></TouchableOpacity>
+          </View>
+
           {/* Search Dropdown */}
           {showSuggestions && suggestions.length > 0 && (
             <TouchableOpacity style={styles.searchDropdownContainer} activeOpacity={1} onPress={(e) => e.stopPropagation()}>
@@ -707,59 +722,6 @@ export default function UserDashboard() {
             await setNavShop(shop);
             router.push({ pathname: '/member-shop-details', params: { shopId: String(shop.id), source: 'user' } });
           }} />
-          {/* Exclusive Offer Card */}
-
-          <ShopLocalCard onExplore={() => {
-            if (nearbyShops.length > 0) dashboardScrollRef.current?.scrollTo({ y: nearbySectionY.current, animated: true });
-            else router.push({ pathname: '/search', params: { source: 'user' } });
-          }} />
-
-
-
-          {/* ===== MEMBER CAROUSEL ===== */}
-          {/* <View style={styles.carouselWrapper}>
-            <ScrollView
-              ref={carouselRef}
-              horizontal
-              pagingEnabled
-              showsHorizontalScrollIndicator={false}
-              snapToInterval={SLIDE_WIDTH}
-              decelerationRate="fast"
-              onMomentumScrollEnd={(e) => {
-                const index = Math.round(
-                  e.nativeEvent.contentOffset.x / SLIDE_WIDTH
-                );
-                setCarouselIndex(index);
-              }}
-            >
-              {carouselImages.map((url, index) => (
-                <View key={index} style={styles.carouselSlide}>
-                  <Image
-                    source={{ uri: url }}
-                    style={styles.carouselImage}
-                    resizeMode="cover"
-                  />
-                </View>
-              ))}
-
-            </ScrollView>
-
-            <View style={styles.carouselDots}>
-              {carouselImages.map((_, i) => (
-
-                <View
-                  key={i}
-                  style={[
-                    styles.dot,
-                    carouselIndex === i && styles.dotActive,
-                  ]}
-                />
-              ))}
-            </View>
-          </View> */}
-          {/* === END MEMBER CAROUSEL === */}
-
-
           {/* Popular Categories */}
           <View style={styles.dashboardSection}>
             <View style={[styles.sectionHeader, { marginTop: 0 }]}>
@@ -771,23 +733,8 @@ export default function UserDashboard() {
             </View>
 
             {categories.length > 0 ? (
-              <ScrollView
-                ref={categoriesScrollRef}
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                snapToInterval={CATEGORY_CARD_WIDTH + CATEGORY_CARD_GAP}
-                decelerationRate="fast"
-                style={{ flexGrow: 0, flexShrink: 0 }}
-                contentContainerStyle={styles.categoriesCarouselContent}
-                onScrollBeginDrag={stopCategoriesAutoScroll}
-              >
-                {categoryColumns.map((column, columnIndex) => (
-                  <View
-                    key={`col-${columnIndex}`}
-                    style={styles.categoryColumn}
-                  >
-                    {column.map((category, rowIndex) => {
-                      const index = columnIndex * 2 + rowIndex;
+              <View style={styles.categoryGrid}>
+                {categories.map((category, index) => {
                       return (
                         <TouchableOpacity
                           key={category.id}
@@ -810,7 +757,7 @@ export default function UserDashboard() {
                             <Image
                               source={getCategoryImage(category, index)}
                               style={styles.categoryImage}
-                              resizeMode="cover"
+                              resizeMode="contain"
                             />
                           </View>
                           <Text style={styles.categoryName} numberOfLines={2}>
@@ -819,148 +766,9 @@ export default function UserDashboard() {
                         </TouchableOpacity>
                       );
                     })}
-                  </View>
-                ))}
-              </ScrollView>
+              </View>
             ) : (
               <Text style={styles.noCategoriesText}>No categories available</Text>
-            )}
-          </View>
-
-          <SavingsCalculator />
-
-          {/* Membership Plans */}
-          <View style={styles.registrationCard}>
-            {/* <Text style={styles.sectionTitle}>Customer Plans</Text> */}
-
-            {/* Tab Navigation */}
-
-            <View style={styles.toggleContainer}>
-
-              <TouchableOpacity
-                style={[
-                  styles.toggleButton,
-                  activeTab === 'customer' && styles.activeToggle
-                ]}
-                onPress={() => setActiveTab('customer')}
-              >
-                <Text
-                  style={[
-                    styles.toggleText,
-                    activeTab === 'customer' && styles.activeToggleText
-                  ]}
-                >
-                  Customer
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.toggleButton,
-                  activeTab === 'merchant' && styles.activeToggle
-                ]}
-                onPress={() => setActiveTab('merchant')}
-              >
-                <Text
-                  style={[
-                    styles.toggleText,
-                    activeTab === 'merchant' && styles.activeToggleText
-                  ]}
-                >
-                  Merchant
-                </Text>
-              </TouchableOpacity>
-
-            </View>
-
-            {/* Customer Tab Content */}
-            {activeTab === 'customer' && (
-              <View style={styles.tabContent}>
-                <View style={styles.merchantContent}>
-                  <GradientSectionHeading style={styles.merchantTagline}>{'"Local. Trusted. Rewarding."'}</GradientSectionHeading>
-                  <Text style={styles.merchantDescription}>
-                    Save on every purchase from your favourite local shops. Join the INtown community today.
-                  </Text>
-
-                  <View style={styles.featuresList}>
-                    <View style={styles.featureItem}>
-                      <View style={styles.featureCheck}><Ionicons name="checkmark" size={14} color="#009B73" /></View>
-                      <Text style={styles.featureText}>Exclusive Local Discounts</Text>
-                    </View>
-                    <View style={styles.featureItem}>
-                      <View style={styles.featureCheck}><Ionicons name="checkmark" size={14} color="#009B73" /></View>
-                      <Text style={styles.featureText}>Instant Savings on Every Visit</Text>
-                    </View>
-                    <View style={styles.featureItem}>
-                      <View style={styles.featureCheck}><Ionicons name="checkmark" size={14} color="#009B73" /></View>
-                      <Text style={styles.featureText}>Discover Nearby Verified Shops</Text>
-                    </View>
-                    <View style={styles.featureItem}>
-                      <View style={styles.featureCheck}><Ionicons name="checkmark" size={14} color="#009B73" /></View>
-                      <Text style={styles.featureText}>Track Your Cumulative Savings</Text>
-                    </View>
-                    <View style={styles.featureItem}>
-                      <View style={styles.featureCheck}><Ionicons name="checkmark" size={14} color="#009B73" /></View>
-                      <Text style={styles.featureText}>Support Neighborhood Businesses</Text>
-                    </View>
-                  </View>
-
-                  <TouchableOpacity
-                    style={styles.registerMerchantButton}
-                    onPress={() => router.push('/register-member')}
-                  >
-                    <Text style={styles.registerMerchantButtonText}>Register as Customer</Text>
-                    <Ionicons name="arrow-forward" size={20} color="#FFF" />
-                  </TouchableOpacity>
-                </View>
-              </View>
-            )}
-
-            {/* Merchant Tab Content */}
-            {activeTab === 'merchant' && (
-              <View style={styles.tabContent}>
-                <View style={styles.merchantContent}>
-                  <GradientSectionHeading style={styles.merchantTagline}>{'"Local. Trusted. Rewarding."'}</GradientSectionHeading>
-                  <Text style={styles.merchantDescription}>
-                    Grow your business with our merchant friendly platform that puts you in your control.
-                  </Text>
-
-                  <View style={styles.featuresList}>
-                    {/* <View style={styles.featureItem}>
-                      <View style={styles.featureCheck}><Ionicons name="checkmark" size={14} color="#009B73" /></View>
-                      <Text style={styles.featureText}>Zero Commissions</Text>
-                    </View> */}
-                    <View style={styles.featureItem}>
-                      <View style={styles.featureCheck}><Ionicons name="checkmark" size={14} color="#009B73" /></View>
-                      <Text style={styles.featureText}>Hassle free onboard</Text>
-                    </View>
-                    <View style={styles.featureItem}>
-                      <View style={styles.featureCheck}><Ionicons name="checkmark" size={14} color="#009B73" /></View>
-                      <Text style={styles.featureText}>Boost Walk-ins</Text>
-                    </View>
-                    <View style={styles.featureItem}>
-                      <View style={styles.featureCheck}><Ionicons name="checkmark" size={14} color="#009B73" /></View>
-                      <Text style={styles.featureText}>Control Your Offers</Text>
-                    </View>
-                    <View style={styles.featureItem}>
-                      <View style={styles.featureCheck}><Ionicons name="checkmark" size={14} color="#009B73" /></View>
-                      <Text style={styles.featureText}>Effective  Promotion</Text>
-                    </View>
-                    <View style={styles.featureItem}>
-                      <View style={styles.featureCheck}><Ionicons name="checkmark" size={14} color="#009B73" /></View>
-                      <Text style={styles.featureText}>Customer Loyalty</Text>
-                    </View>
-                  </View>
-
-                  <TouchableOpacity
-                    style={styles.registerMerchantButton}
-                    onPress={() => router.push('/register-merchant')}
-                  >
-                    <Text style={styles.registerMerchantButtonText}>Register as Merchant</Text>
-                    <Ionicons name="arrow-forward" size={20} color="#FFF" />
-                  </TouchableOpacity>
-                </View>
-              </View>
             )}
           </View>
 
@@ -1006,7 +814,7 @@ export default function UserDashboard() {
                     >
                       <View style={styles.merchantImageWrapper}>
                         {imageUri ? (
-                          <Image source={{ uri: imageUri }} style={styles.merchantImage} resizeMode="cover" />
+                          <Image source={{ uri: imageUri }} style={styles.merchantImage} resizeMode="contain" />
                         ) : (
                           <View style={styles.merchantImagePlaceholder}>
                             <Ionicons name="storefront" size={36} color="#FF8A00" />
@@ -1031,6 +839,14 @@ export default function UserDashboard() {
               />
             </View>
           )}
+
+          <RewardsCard
+            stats={null}
+            onOpen={() => router.push('/rewards')}
+            onHistory={() => router.push('/incoins-history')}
+            onRedeem={() => router.push('/rewards')}
+            testIDPrefix="user-rewards"
+          />
 
           {/* Footer */}
           <Footer dashboardType="user" />
@@ -1071,7 +887,7 @@ export default function UserDashboard() {
             <View style={styles.userPanelHeader}>
   <View style={styles.panelAvatarPlaceholder}>
     {profileImage ? (
-      <Image source={{ uri: profileImage }} style={{ width: 40, height: 40, borderRadius: 20 }} />
+      <Image source={{ uri: profileImage }} style={{ width: 40, height: 40, borderRadius: 20 }} resizeMode="contain" />
     ) : (
       <Ionicons name="person" size={22} color="#fff" />
     )}
@@ -1306,8 +1122,12 @@ const styles = StyleSheet.create({
   dashboardSection: { paddingHorizontal: 16, marginTop: 12 },
   container: {
     flex: 1,
-    backgroundColor: "#F2F4F7",
+    backgroundColor: "#FFF8F1",
   },
+  footerBackdrop: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 190, overflow: 'hidden' },
+  footerSweepLeft: { position: 'absolute', left: -105, bottom: -94, width: 340, height: 190, borderTopRightRadius: 210, borderTopLeftRadius: 70, transform: [{ rotate: '10deg' }] },
+  footerSweepRight: { position: 'absolute', right: -110, bottom: -94, width: 360, height: 190, borderTopLeftRadius: 230, borderTopRightRadius: 70, transform: [{ rotate: '-10deg' }] },
+  footerBackdropCenter: { position: 'absolute', left: -30, right: -30, bottom: 12, height: 115, borderTopLeftRadius: 170, borderTopRightRadius: 170, backgroundColor: '#FFF8F1', opacity: 0.94 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1474,9 +1294,9 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     borderRadius: 28,
     paddingHorizontal: 16,
-    height: 52,
+    height: 42,
     marginHorizontal: 16,
-    marginTop: 20,
+    marginTop: 5,
     shadowColor: "#000",
     shadowOpacity: 0.06,
     shadowRadius: 6,
@@ -1756,16 +1576,26 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   categoryCard: {
-    width: 100,
-    marginBottom: 0,
+    width: Platform.OS === 'web' ? 110 : 100,
+    marginBottom: 10,
+    padding: 5,
     alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#FCE4D0',
+    shadowColor: '#C65A13',
+    shadowOpacity: 0.10,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 7,
+    elevation: 3,
   },
   categoryImageContainer: {
-    width: 100,
-    height: 100,
+    width: '100%',
+    height: 67,
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#f0f0f0',
+    backgroundColor: '#FFFFFF',
     position: 'relative',
     shadowColor: '#000',
     shadowOpacity: 0.15,
@@ -1799,9 +1629,9 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontWeight: '600',
     fontSize: 11,
-    marginTop: 6,
-    width: 100,
-    height: 28,
+    marginTop: 3,
+    width: '100%',
+    height: 22,
   },
 
   noCategoriesText: {
@@ -2291,7 +2121,7 @@ const styles = StyleSheet.create({
   // Merchant Carousel Card Styles
   merchantCard: {
     alignSelf: 'stretch',
-    width: 220,
+    width: 172,
     backgroundColor: '#FFF',
     borderRadius: 14,
     overflow: 'hidden',
@@ -2303,7 +2133,7 @@ const styles = StyleSheet.create({
   },
   merchantImageWrapper: {
     width: '100%',
-    height: 130,
+    height: 84,
     position: 'relative',
   },
   merchantImage: {
@@ -2566,9 +2396,25 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: 16,
-    marginTop: 10
+    paddingHorizontal: 20,
+    marginTop: 8,
+    minHeight: 54,
+    backgroundColor: '#FFF3E8',
+    borderBottomWidth: 1,
+    borderBottomColor: '#FFE0C4',
   },
+  brandLogo: { width: 135, height: 44, marginRight: 18 },
+  walletStrip: { flexDirection: 'row', alignItems: 'center', minHeight: 76, marginHorizontal: 16, marginTop: 12, marginBottom: 2, paddingHorizontal: 14, borderRadius: 20, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#FFE0C4', shadowColor: '#C65A13', shadowOpacity: 0.10, shadowOffset: { width: 0, height: 4 }, shadowRadius: 8, elevation: 3, gap: 10 },
+  walletMain: { flex: 1.2, minWidth: 145, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  walletIcon: { width: 54, height: 54, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: '#FF7900' },
+  walletTitle: { color: '#172033', fontSize: 11, fontWeight: '800' },
+  walletAmount: { color: '#111827', fontSize: 18, fontWeight: '800', marginTop: 2 },
+  walletMetric: { flex: 1, minWidth: 70, borderLeftWidth: 1, borderLeftColor: '#E8C8AD', paddingLeft: 14 },
+  walletMetricLabel: { color: '#293548', fontSize: 11, fontWeight: '600' },
+  walletMetricValue: { color: '#111827', fontSize: 17, fontWeight: '800', marginTop: 2 },
+  walletButton: { minHeight: 44, borderRadius: 24, paddingHorizontal: 17, backgroundColor: '#F96500', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  walletButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 2, paddingHorizontal: 6 },
 
   locationWrapper: {
     flexDirection: "row",

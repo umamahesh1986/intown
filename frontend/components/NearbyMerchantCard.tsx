@@ -28,6 +28,7 @@ interface Props {
   shop: any;
   onPress: (shop: any) => void;
   testID?: string;
+  memberStyle?: boolean;
 }
 
 export const hasSpecialOffer = (shop: any) => getActiveSpecialOffers(shop).length > 0;
@@ -38,8 +39,20 @@ export const sortSpecialOffersFirst = (shops: any[]) =>
 
 // Horizontal "nearby shops" card used on the member & dual dashboards.
 // Merchants with an active special offer get a highlighted treatment (ribbon, green frame, offer pill).
-export const NearbyMerchantCard = ({ shop, onPress, testID }: Props) => {
+export const NearbyMerchantCard = ({ shop, onPress, testID, memberStyle = false }: Props) => {
   const { width: viewportWidth } = useWindowDimensions();
+  const entrance = useRef(new Animated.Value(memberStyle ? 0 : 1)).current;
+  useEffect(() => {
+    if (!memberStyle) return;
+    const animation = Animated.timing(entrance, {
+      toValue: 1,
+      duration: 420,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [entrance, memberStyle]);
   const cardWidth = Math.min(220, Math.max(160, viewportWidth * 0.165));
   const urls = extractImageUrls(shop.image ?? shop.s3ImageUrl);
   const imageUri = urls[0] ?? (typeof shop.image === 'string' ? shop.image : null);
@@ -56,16 +69,16 @@ export const NearbyMerchantCard = ({ shop, onPress, testID }: Props) => {
   const cardScale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.012] });
 
   return (
-    <Animated.View style={[styles.wrap, { width: cardWidth }]} testID={special ? `nearby-merchant-pulse-${shop.id}` : undefined}>
+    <Animated.View style={[styles.wrap, { width: cardWidth, opacity: entrance, transform: [{ translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }]} testID={special ? `nearby-merchant-pulse-${shop.id}` : undefined}>
     <TouchableOpacity
-      style={[styles.card, { width: cardWidth }, special && styles.cardSpecial]}
+      style={[styles.card, { width: cardWidth }, memberStyle && styles.memberCard, special && styles.cardSpecial, special && memberStyle && styles.memberCardSpecial]}
       activeOpacity={0.9}
       onPress={() => onPress(shop)}
       testID={testID ?? `nearby-merchant-${shop.id}`}
     >
-      <View style={[styles.imageWrapper, { height: Math.max(84, cardWidth * 0.52) }]}>
+      <View style={[styles.imageWrapper, memberStyle && styles.memberImageWrapper, { height: Math.max(84, cardWidth * 0.52) }]}>
         {heroUri ? (
-          <Image source={{ uri: heroUri }} style={styles.image} resizeMode="cover" testID={offerImage ? `nearby-merchant-offer-image-${shop.id}` : undefined} />
+          <Image source={{ uri: heroUri }} style={styles.image} resizeMode="contain" testID={offerImage ? `nearby-merchant-offer-image-${shop.id}` : undefined} />
         ) : (
           <View style={styles.imagePlaceholder}>
             <Ionicons name="storefront" size={36} color="#FF8A00" />
@@ -121,6 +134,8 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 3,
   },
+  memberCard: { borderWidth: 1, borderColor: '#FFE0C8', backgroundColor: '#FFFCF8', borderRadius: 20, shadowColor: '#9B430C', shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.12, shadowRadius: 10, elevation: 4 },
+  memberCardSpecial: { borderWidth: 1.5, borderColor: '#F36A0A', shadowColor: '#F36A0A', shadowOpacity: 0.24 },
   cardSpecial: {
     borderWidth: 0.5,
     borderColor: '#FF8A00',
@@ -131,6 +146,7 @@ const styles = StyleSheet.create({
   },
   topBar: { height: 4, backgroundColor: ORANGE },
   imageWrapper: { width: '100%', height: 120, backgroundColor: '#FFF3E0', position: 'relative' },
+  memberImageWrapper: { backgroundColor: '#FFF0E1' },
   image: { width: '100%', height: '100%' },
   imagePlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   imageTint: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(27, 94, 32, 0.12)' },
