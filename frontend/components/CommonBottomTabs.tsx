@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Platform, Dimensions } from 'react-native';
 import { useRouter, usePathname } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useAuthStore } from '../store/authStore';
 import { useNotificationStore } from '../store/notificationStore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -107,6 +108,7 @@ export default function CommonBottomTabs({ tabs }: CommonBottomTabsProps) {
 
   // Check if current path is any dashboard (for Home tab active state)
   const isOnDashboard = DASHBOARD_PATHS.includes(pathname);
+  const referralOnlyTab = tabs.length === 1 && tabs[0]?.name === 'Referral Rewards';
 
   const handleTabPress = (tab: TabItem) => {
     if (tab.name === 'Profile' && (isGuest || !isAuthenticated)) {
@@ -134,7 +136,8 @@ export default function CommonBottomTabs({ tabs }: CommonBottomTabsProps) {
   const bottomPadding = Platform.OS === 'ios' ? Math.max(insets.bottom, 20) : Math.max(insets.bottom, 12);
 
   return (
-    <View style={[styles.footerContainer, { paddingBottom: bottomPadding, height: 56 + bottomPadding }]}>
+    <View style={[styles.footerContainer, referralOnlyTab && styles.referralFooterContainer, { paddingBottom: bottomPadding, height: 56 + bottomPadding }]}>
+      {referralOnlyTab && <LinearGradient pointerEvents="none" colors={['#FF7300', '#F59E0B', '#D95700']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFillObject} />}
       <LoginRequiredModal
         isVisible={showLoginModal}
         onDismiss={() => setShowLoginModal(false)}
@@ -158,7 +161,7 @@ export default function CommonBottomTabs({ tabs }: CommonBottomTabsProps) {
               <Ionicons 
                 name={iconName} 
                 size={24} 
-                color={isActive ? INTOWN_ORANGE : '#666'} 
+                color={referralOnlyTab ? '#FFFFFF' : isActive ? INTOWN_ORANGE : '#666'} 
               />
               {unread > 0 && (
                 <View style={styles.tabBadge} testID={`bottom-tab-badge-${tab.name.toLowerCase()}`}>
@@ -166,10 +169,10 @@ export default function CommonBottomTabs({ tabs }: CommonBottomTabsProps) {
                 </View>
               )}
             </View>
-            <Text style={[styles.tabLabel, { color: isActive ? INTOWN_ORANGE : '#666' }]}>
+            <Text style={[styles.tabLabel, { color: referralOnlyTab ? '#FFFFFF' : isActive ? INTOWN_ORANGE : '#666' }]}>
               {tab.name}
             </Text>
-            {isActive && <View style={styles.activeIndicator} />}
+            {isActive && <View style={[styles.activeIndicator, referralOnlyTab && styles.referralActiveIndicator]} />}
           </TouchableOpacity>
         );
       })}
@@ -180,23 +183,31 @@ export default function CommonBottomTabs({ tabs }: CommonBottomTabsProps) {
 const styles = StyleSheet.create({
   footerContainer: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.96)',
-    borderWidth: 1,
-    borderColor: '#FFDCC0',
+    backgroundColor: 'rgba(255, 253, 248, 0.98)',
+    borderWidth: 1.5,
+    borderColor: '#F2C28D',
     borderRadius: 30,
     justifyContent: 'space-around',
     alignItems: 'center',
     marginHorizontal: 16,
     marginBottom: 8,
     elevation: 12,
-    shadowColor: '#B94E12',
-    shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.12,
-    shadowRadius: 12,
+    shadowColor: '#A84D16',
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.18,
+    shadowRadius: 14,
   },
-  tabItem: { alignItems: 'center', flex: 1 },
-  tabItemActive: { transform: [{ translateY: -2 }] },
-  activeIndicator: { width: 34, height: 3, borderRadius: 2, backgroundColor: INTOWN_ORANGE, marginTop: 3 },
+  referralFooterContainer: {
+    backgroundColor: 'transparent',
+    borderColor: '#FFD36B',
+    borderWidth: 2,
+    overflow: 'hidden',
+    shadowColor: '#B14E00',
+  },
+  tabItem: { alignItems: 'center', justifyContent: 'center', flex: 1, minHeight: 48 },
+  tabItemActive: { transform: [{ translateY: -1 }] },
+  activeIndicator: { width: 42, height: 4, borderRadius: 2, backgroundColor: INTOWN_ORANGE, marginTop: 3 },
+  referralActiveIndicator: { backgroundColor: '#FFE38A' },
   iconWrap: { position: 'relative' },
   tabBadge: {
     position: 'absolute',
@@ -213,5 +224,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tabBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800', lineHeight: 12 },
-  tabLabel: { fontSize: 10, marginTop: 4, fontWeight: '700' }
+  tabLabel: { fontSize: 11, marginTop: 4, fontWeight: '800' }
 });

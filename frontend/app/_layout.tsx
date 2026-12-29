@@ -169,7 +169,12 @@ export default function RootLayout() {
     { name: 'Savings', icon: 'wallet', link: '/savings' },
     { name: 'Profile', icon: 'person', link: '/account' },
   ];
-  const tabs = isMerchant ? merchantTabs : customerTabs;
+  const memberDashboardTabs = [
+    { name: 'Referral Rewards', icon: 'gift', link: '/referral-rewards' },
+  ];
+  const tabs = pathname === '/member-dashboard'
+    ? memberDashboardTabs
+    : isMerchant ? merchantTabs : customerTabs;
 
   return (
     <View style={{ flex: 1, backgroundColor: '#FFFFFF', ...(Platform.OS === 'web' ? { minHeight: '100vh' } : {}) } as any}>
@@ -199,6 +204,7 @@ export default function RootLayout() {
         <Stack.Screen name="checkout" />
         <Stack.Screen name="payment-history" />
         <Stack.Screen name="rewards" />
+        <Stack.Screen name="referral-rewards" />
         <Stack.Screen name="incoins-history" />
         <Stack.Screen name="wallet" />
         <Stack.Screen name="merchant-incoin-wallet" />

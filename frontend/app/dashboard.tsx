@@ -8,8 +8,9 @@ import {
   TouchableOpacity,
   Alert,
   Image,
+  Animated,
 } from 'react-native';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -34,10 +35,20 @@ interface Category {
 }
 
 export default function DashboardScreen() {
+  const searchBorderAnim = useRef(new Animated.Value(0)).current;
   const router = useRouter();
   const { user, logout } = useAuthStore();
   const { location } = useLocationStore();
   const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    const pulse = Animated.loop(Animated.sequence([
+      Animated.timing(searchBorderAnim, { toValue: 1, duration: 1400, useNativeDriver: false }),
+      Animated.timing(searchBorderAnim, { toValue: 0, duration: 1400, useNativeDriver: false }),
+    ]));
+    pulse.start();
+    return () => pulse.stop();
+  }, [searchBorderAnim]);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
 
@@ -111,7 +122,9 @@ export default function DashboardScreen() {
 
         {/* Search Box */}
         <View style={styles.searchContainer}>
-          <View style={styles.searchBox}>
+          <Animated.View style={[styles.searchBox, {
+            borderColor: searchBorderAnim.interpolate({ inputRange: [0, 1], outputRange: ['#E5E7EB', '#FF8A00'] }),
+          }]}>
             <Ionicons name="search" size={24} color="#999999" style={styles.searchIcon} />
             <TextInput
               style={styles.searchInput}
@@ -121,7 +134,7 @@ export default function DashboardScreen() {
               onSubmitEditing={handleSearch}
               placeholderTextColor="#999999"
             />
-          </View>
+          </Animated.View>
         </View>
 
         {/* Popular Categories */}
@@ -237,6 +250,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 16,
     height: 56,
+    borderWidth: 1.5,
   },
   searchIcon: {
     marginRight: 12,

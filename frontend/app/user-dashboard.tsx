@@ -3,9 +3,12 @@ import { refreshProfileImage } from '../utils/profileImage';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import Footer from '../components/Footer';
 import { RewardsCard } from '../components/RewardsCard';
+import { CustomerWalletCard } from '../components/CustomerWalletCard';
 import { NearbyOfferTag } from '../components/NearbyOfferTag';
 import { getActiveSpecialOffers } from '../utils/specialOffer';
 import { GradientSectionHeading } from '../components/GradientSectionHeading';
+import { FeatureCategoriesHeading } from '../components/FeatureCategoriesHeading';
+import { NearbyMerchantCard, sortSpecialOffersFirst } from '../components/NearbyMerchantCard';
 import { categoryChipColor } from '../utils/categoryChipColor';
 import {
   CATEGORY_IMAGE_LIST,
@@ -45,6 +48,8 @@ import { useAuthStore } from '../store/authStore';
 import { LoginRequiredModal } from '../components/LoginRequiredModal';
 import { useLocationStore, LocationDetails } from '../store/locationStore';
 import { INTOWN_API_BASE, getPlans, getCategories, getAllNearbyShops, getMerchantImageByShopId, extractImageUrls, enrichShopsWithMerchantDetails } from '../utils/api';
+import { getWalletDetails } from '../utils/walletApi';
+import { getSavingsPeriodTotals } from '../utils/savingsTotals';
 import { setNavShop } from '../utils/navCache';
 import { DealsStrip } from '../components/DealsStrip';
 
@@ -107,7 +112,7 @@ const CAROUSEL_HEIGHT =
 export default function UserDashboard() {
   const router = useRouter();
   const params = useLocalSearchParams<{ userType?: string }>();
-  const { user, logout, isAuthenticated, isGuest } = useAuthStore();
+  const { user, logout, isAuthenticated, isGuest, token } = useAuthStore();
   const [userType, setUserType] = useState<string>('User');
   const [profileImage, setProfileImage] = useState<string | null>(null);
   const [showLoginModal, setShowLoginModal] = useState(false);
@@ -149,6 +154,39 @@ export default function UserDashboard() {
   const [categories, setCategories] = useState<Category[]>(DUMMY_CATEGORIES);
   // Nearby shops (real API)
   const [nearbyShops, setNearbyShops] = useState<any[]>([]);
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const [walletUnavailable, setWalletUnavailable] = useState(false);
+  const [walletSavings, setWalletSavings] = useState({ today: 0, month: 0, year: 0 });
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    setWalletBalance(null);
+    setWalletUnavailable(false);
+    const loadWallet = async () => {
+      if (!user?.phone) return;
+      try {
+        const wallet = await getWalletDetails(user.phone);
+        if (active) setWalletBalance(wallet.balance);
+      } catch {
+        if (active) setWalletUnavailable(true);
+      }
+    };
+    const loadSavings = async () => {
+      if (user?.id == null) return;
+      try {
+        const response = await fetch(`${INTOWN_API_BASE}/transactions/customers/${encodeURIComponent(String(user.id))}`, {
+          headers: token ? { Authorization: `Bearer ${token}`, Accept: 'application/json' } : { Accept: 'application/json' },
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        const totals = getSavingsPeriodTotals(Array.isArray(data?.transactions) ? data.transactions : []);
+        if (active) setWalletSavings({ today: totals.today, month: totals.thisMonth, year: totals.thisYear });
+      } catch { /* Keep the wallet card available with zero savings while totals are unavailable. */ }
+    };
+    void loadWallet();
+    void loadSavings();
+    return () => { active = false; };
+  }, [user?.phone, user?.id, token]));
 
 
   const [showRegistrationModal, setShowRegistrationModal] = useState(false);
@@ -185,6 +223,30 @@ export default function UserDashboard() {
   useEffect(() => () => { nearbyRequestId.current += 1; }, []);
   const dashboardScrollRef = useRef<ScrollView | null>(null);
   const nearbySectionY = useRef(0);
+  const nearbyShopsListRef = useRef<FlatList<any> | null>(null);
+  const nearbyShopsOffsetRef = useRef(0);
+  const nearbyShopsMaxOffsetRef = useRef(0);
+  const nearbyShopsViewportWidthRef = useRef(Dimensions.get('window').width);
+  const nearbyShopsDirectionRef = useRef(1);
+
+  useEffect(() => {
+    if (nearbyShops.length < 2) return;
+    const timer = setInterval(() => {
+      const maxOffset = nearbyShopsMaxOffsetRef.current;
+      if (maxOffset <= 0) return;
+      let nextOffset = nearbyShopsOffsetRef.current + nearbyShopsDirectionRef.current * 1.5;
+      if (nextOffset >= maxOffset) {
+        nextOffset = maxOffset;
+        nearbyShopsDirectionRef.current = -1;
+      } else if (nextOffset <= 0) {
+        nextOffset = 0;
+        nearbyShopsDirectionRef.current = 1;
+      }
+      nearbyShopsOffsetRef.current = nextOffset;
+      nearbyShopsListRef.current?.scrollToOffset({ offset: nextOffset, animated: false });
+    }, 32);
+    return () => clearInterval(timer);
+  }, [nearbyShops.length]);
 
   // ================= CAROUSEL IMAGES FROM S3 =================
   // const loadCarouselImages = () => {
@@ -203,7 +265,7 @@ export default function UserDashboard() {
 
 
   const placeholderAnim = useRef(new Animated.Value(0)).current;
-  const CATEGORY_CARD_WIDTH = 100;
+  const CATEGORY_CARD_WIDTH = 132;
   const CATEGORY_CARD_GAP = 12;
   const CARD_WIDTH = 172; // 160 + 12 (margin)
 
@@ -576,28 +638,25 @@ export default function UserDashboard() {
           {/* Header */}
 
           <View style={styles.headerRow}>
-
-            <Image source={require('../assets/branding/intown-logo.png')} style={styles.brandLogo} resizeMode="contain" />
-
+            <Image pointerEvents="none" source={require('../assets/topright.png')} style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]} resizeMode="cover" />
             <TouchableOpacity
               style={styles.locationWrapper}
               onPress={() => setShowLocationModal(true)}
             >
               <View style={styles.locationIcon}>
-                <Ionicons name="location" size={22} color="#F56B00" />
+                <Image source={require('../assets/branding/icon.png')} style={{ width: 38, height: 38 }} resizeMode="contain" />
               </View>
 
               <View style={styles.locationCopy}>
-                <Text style={styles.locationLabel}>YOUR LOCATION</Text>
-
-                <Text style={styles.locationText} numberOfLines={1}>
-                  {getLocationDisplayText()}
-                </Text>
-                {location?.city && !isPlusCode(location.city) && location.city !== getLocationDisplayText() && (
-                  <Text style={styles.locationCityText} numberOfLines={1}>
-                    {location.city}
+                <Text style={styles.locationLabel}>INtown</Text>
+                <View style={styles.locationNameRow}>
+                  <Text style={styles.locationText} numberOfLines={1}>
+                    {location?.city && !isPlusCode(location.city) && location.city !== getLocationDisplayText()
+                      ? `${getLocationDisplayText()}, ${location.city}`
+                      : getLocationDisplayText()}
                   </Text>
-                )}
+                  <Ionicons name="location" size={12} color="#E95B0B" />
+                </View>
               </View>
             </TouchableOpacity>
 
@@ -679,16 +738,15 @@ export default function UserDashboard() {
 
           </View>
 
-          <View style={styles.walletStrip}>
-            <TouchableOpacity style={styles.walletMain} onPress={() => router.push('/savings')} activeOpacity={0.85}>
-              <View style={styles.walletIcon}><Ionicons name="wallet" size={24} color="#FFF" /></View>
-              <View><Text style={styles.walletTitle}>INTOWN WALLET</Text><Text style={styles.walletAmount}>--</Text></View>
-            </TouchableOpacity>
-            <View style={styles.walletMetric}><Text style={styles.walletMetricLabel}>Savings</Text><Text style={styles.walletMetricValue}>{'\u20B9'}0</Text></View>
-            <View style={styles.walletMetric}><Text style={styles.walletMetricLabel}>Month</Text><Text style={styles.walletMetricValue}>{'\u20B9'}0</Text></View>
-            <View style={styles.walletMetric}><Text style={styles.walletMetricLabel}>Year</Text><Text style={styles.walletMetricValue}>{'\u20B9'}0</Text></View>
-            <TouchableOpacity style={styles.walletButton} onPress={() => router.push('/savings')}><Text style={styles.walletButtonText}>View Wallet</Text><Ionicons name="arrow-forward" size={16} color="#FFF" /></TouchableOpacity>
-          </View>
+          <CustomerWalletCard
+            balance={walletBalance}
+            unavailable={walletUnavailable}
+            today={walletSavings.today}
+            month={walletSavings.month}
+            year={walletSavings.year}
+            onOpen={() => router.push('/wallet')}
+            testID="user-dashboard-wallet-link"
+          />
 
           {/* Search Dropdown */}
           {showSuggestions && suggestions.length > 0 && (
@@ -723,9 +781,14 @@ export default function UserDashboard() {
             router.push({ pathname: '/member-shop-details', params: { shopId: String(shop.id), source: 'user' } });
           }} />
           {/* Popular Categories */}
-          <View style={styles.dashboardSection}>
+          <View style={[styles.dashboardSection, styles.featureCategoriesSection]}>
+            <Image
+              source={require('../assets/feature.png')}
+              style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
+              resizeMode="stretch"
+            />
             <View style={[styles.sectionHeader, { marginTop: 0 }]}>
-              <GradientSectionHeading>Feature Categories</GradientSectionHeading>
+              <FeatureCategoriesHeading />
 
               {/* <TouchableOpacity>
                 <Text style={styles.viewAll}>View All</Text>
@@ -733,40 +796,53 @@ export default function UserDashboard() {
             </View>
 
             {categories.length > 0 ? (
-              <View style={styles.categoryGrid}>
-                {categories.map((category, index) => {
-                      return (
-                        <TouchableOpacity
-                          key={category.id}
-                          style={styles.categoryCard}
-                          onPress={() => {
-                            const id = category?.id ?? category?.name;
-                            if (id == null || id === '') return;
-                            router.push({
-                              pathname: '/member-shop-list',
-                              params: {
-                                categoryId: String(id),
-                                categoryName: String(category?.name ?? ''),
-                                source: 'user',
-                              },
-                            });
-                          }}
-                          activeOpacity={0.8}
-                        >
-                          <View style={styles.categoryImageContainer}>
-                            <Image
-                              source={getCategoryImage(category, index)}
-                              style={styles.categoryImage}
-                              resizeMode="contain"
-                            />
-                          </View>
-                          <Text style={styles.categoryName} numberOfLines={2}>
-                            {category.name}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                snapToInterval={CATEGORY_CARD_WIDTH + CATEGORY_CARD_GAP}
+                decelerationRate="fast"
+                style={{ flexGrow: 0, flexShrink: 0 }}
+                contentContainerStyle={styles.categoriesCarouselContent}
+              >
+                {Array.from({ length: Math.ceil(categories.length / 2) }, (_, columnIndex) => {
+                  const column = categories.slice(columnIndex * 2, columnIndex * 2 + 2);
+                  return (
+                    <View key={`user-category-column-${columnIndex}`} style={styles.categoryColumn}>
+                      {column.map((category, rowIndex) => {
+                        const index = columnIndex * 2 + rowIndex;
+                        return (
+                          <TouchableOpacity
+                            key={category.id}
+                            style={styles.categoryCard}
+                            onPress={() => {
+                              const id = category?.id ?? category?.name;
+                              if (id == null || id === '') return;
+                              router.push({
+                                pathname: '/member-shop-list',
+                                params: {
+                                  categoryId: String(id),
+                                  categoryName: String(category?.name ?? ''),
+                                  source: 'user',
+                                },
+                              });
+                            }}
+                            activeOpacity={0.8}
+                          >
+                            <View style={styles.categoryImageContainer}>
+                              <Image
+                                source={getCategoryImage(category, index)}
+                                style={styles.categoryImage}
+                                resizeMode="contain"
+                              />
+                            </View>
+                            <Text style={styles.categoryName} numberOfLines={2}>{category.name}</Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  );
+                })}
+              </ScrollView>
             ) : (
               <Text style={styles.noCategoriesText}>No categories available</Text>
             )}
@@ -774,68 +850,57 @@ export default function UserDashboard() {
 
           {/* MERCHANT SHOP LIST CAROUSEL */}
           {nearbyShops.length > 0 && (
-            <View style={styles.dashboardSection} onLayout={event => { nearbySectionY.current = event.nativeEvent.layout.y; }}>
+            <View style={[styles.dashboardSection, styles.nearbyShopsSection]} onLayout={event => { nearbySectionY.current = event.nativeEvent.layout.y; }}>
+              <Image source={require('../assets/shope.png')} style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]} resizeMode="cover" />
               <View style={[styles.sectionHeader, { marginTop: 0 }]}>
-                <GradientSectionHeading style={styles.sectionTitle}>INtown Privilege Nearby Shops</GradientSectionHeading>
+                <View style={styles.nearbyShopsHeading}>
+                  <View style={styles.nearbyShopsCrest}>
+                    <Ionicons name="shield" size={25} color="#B88B3D" />
+                    <Ionicons name="star" size={10} color="#FFF8E8" style={styles.nearbyShopsCrestStar} />
+                  </View>
+                  <Text accessibilityRole="header" style={styles.nearbyShopsTitle}>INTOWN PRIVILEGE NEARBY SHOPS</Text>
+                </View>
+                <View style={styles.nearbyShopsArrows}>
+                  <TouchableOpacity style={styles.nearbyScrollButton} accessibilityRole="button" accessibilityLabel="Scroll nearby shops left" onPress={() => {
+                    nearbyShopsDirectionRef.current = -1;
+                    const offset = Math.max(0, nearbyShopsOffsetRef.current - 374);
+                    nearbyShopsOffsetRef.current = offset;
+                    nearbyShopsListRef.current?.scrollToOffset({ offset, animated: true });
+                  }}><Ionicons name="chevron-back" size={20} color="#FFF8EA" /></TouchableOpacity>
+                  <TouchableOpacity style={styles.nearbyScrollButton} accessibilityRole="button" accessibilityLabel="Scroll nearby shops right" onPress={() => {
+                    nearbyShopsDirectionRef.current = 1;
+                    const offset = Math.min(nearbyShopsMaxOffsetRef.current, nearbyShopsOffsetRef.current + 374);
+                    nearbyShopsOffsetRef.current = offset;
+                    nearbyShopsListRef.current?.scrollToOffset({ offset, animated: true });
+                  }}><Ionicons name="chevron-forward" size={20} color="#FFF8EA" /></TouchableOpacity>
+                </View>
               </View>
 
               <FlatList
+                ref={nearbyShopsListRef}
                 horizontal
-                data={nearbyShops}
+                onLayout={event => { nearbyShopsViewportWidthRef.current = event.nativeEvent.layout.width; }}
+                data={sortSpecialOffersFirst(nearbyShops)}
                 keyExtractor={(shop, index) => 'merchant-' + shop.id + '-' + index}
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={{ paddingRight: 16, gap: 14, paddingBottom: 12, alignItems: 'stretch' }}
                 initialNumToRender={4}
                 maxToRenderPerBatch={4}
                 windowSize={5}
-                renderItem={({ item: shop, index }) => {
-                  const urls = extractImageUrls(shop.image ?? shop.s3ImageUrl);
-                  const imageUri = urls[0] ?? (typeof shop.image === 'string' ? shop.image : null);
-                  const shopName = shop.businessName || shop.shopName || shop.contactName || 'Shop';
-                  const category = shop.businessCategory || 'General';
-                  const offerText = shop.offer || '';
-                  const specialOffers = getActiveSpecialOffers(shop);
-
-                  return (
-                    <TouchableOpacity
-                      style={styles.merchantCard}
-                      activeOpacity={0.9}
-                      onPress={async () => {
-                        await setNavShop(shop);
-                        router.push({
-                          pathname: '/member-shop-details',
-                          params: {
-                            shopId: String(shop.id),
-                            categoryId: '',
-                            source: 'user',
-                          },
-                        });
-                      }}
-                    >
-                      <View style={styles.merchantImageWrapper}>
-                        {imageUri ? (
-                          <Image source={{ uri: imageUri }} style={styles.merchantImage} resizeMode="contain" />
-                        ) : (
-                          <View style={styles.merchantImagePlaceholder}>
-                            <Ionicons name="storefront" size={36} color="#FF8A00" />
-                          </View>
-                        )}
-                        <View style={[styles.merchantCategoryBadge, { backgroundColor: categoryChipColor(category) }]}>
-                          <Text style={styles.merchantCategoryText}>{category}</Text>
-                        </View>
-                      </View>
-                      <View style={styles.merchantCardContent}>
-                        <Text style={styles.merchantName} numberOfLines={1}>{shopName}</Text>
-                        <Text style={styles.merchantContact} numberOfLines={1}>{shop.contactName && shop.contactName !== shopName ? shop.contactName : ' '}</Text>
-                          <View style={styles.merchantInfoRow}>
-                            <Ionicons name="location-outline" size={13} color={shop.address ? '#888' : 'transparent'} />
-                            <Text style={styles.merchantInfoText} numberOfLines={1}>{shop.address || ' '}</Text>
-                          </View>
-                        <NearbyOfferTag offer={specialOffers.length > 0 ? specialOffers[0] : offerText} special={specialOffers.length > 0} />
-                      </View>
-                    </TouchableOpacity>
-                  );
-                }}
+                onScroll={event => { nearbyShopsOffsetRef.current = event.nativeEvent.contentOffset.x; }}
+                scrollEventThrottle={32}
+                onContentSizeChange={width => { nearbyShopsMaxOffsetRef.current = Math.max(0, width - nearbyShopsViewportWidthRef.current); }}
+                renderItem={({ item: shop, index }) => (
+                  <NearbyMerchantCard
+                    shop={shop}
+                    memberStyle
+                    testID={`nearby-merchant-${shop.id}-${index}`}
+                    onPress={async selected => {
+                      await setNavShop(selected);
+                      router.push({ pathname: '/member-shop-details', params: { shopId: String(selected.id), categoryId: '', source: 'user' } });
+                    }}
+                  />
+                )}
               />
             </View>
           )}
@@ -1120,6 +1185,33 @@ export default function UserDashboard() {
 
 const styles = StyleSheet.create({
   dashboardSection: { paddingHorizontal: 16, marginTop: 12 },
+  nearbyScrollButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#E87524',
+    borderWidth: 1.5,
+    borderColor: '#C65C16',
+  },
+  nearbyShopsHeading: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  nearbyShopsCrest: { width: 30, height: 32, alignItems: 'center', justifyContent: 'center' },
+  nearbyShopsCrestStar: { position: 'absolute', top: 10 },
+  nearbyShopsTitle: { color: '#4A321D', fontFamily: 'serif', fontSize: 17, fontWeight: '800', letterSpacing: 0.15 },
+  nearbyShopsArrows: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  nearbyShopsSection: {
+    marginHorizontal: 12,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 4,
+    borderWidth: 1,
+    borderColor: '#EABF65',
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#D9570D',
+  },
   container: {
     flex: 1,
     backgroundColor: "#FFF8F1",
@@ -1166,10 +1258,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   locationText: {
-    fontSize: 14,
-    lineHeight: 21,
-    fontWeight: '700',
-    color: "#0F172A",
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '600',
+    color: '#5C4A3E',
+    flexShrink: 1,
   },
   locationCityText: {
     fontSize: 11,
@@ -1571,37 +1664,32 @@ const styles = StyleSheet.create({
     paddingRight: 12,
   },
   categoryColumn: {
-    width: 100,
+    width: 132,
     marginRight: 12,
     gap: 12,
   },
   categoryCard: {
-    width: Platform.OS === 'web' ? 110 : 100,
-    marginBottom: 10,
-    padding: 5,
+    width: 132,
+    height: 142,
+    marginBottom: 0,
+    paddingTop: 4,
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#FCE4D0',
-    shadowColor: '#C65A13',
-    shadowOpacity: 0.10,
-    shadowOffset: { width: 0, height: 4 },
-    shadowRadius: 7,
-    elevation: 3,
+    justifyContent: 'flex-start',
   },
   categoryImageContainer: {
-    width: '100%',
-    height: 67,
-    borderRadius: 12,
+    width: 108,
+    height: 108,
+    borderRadius: 54,
     overflow: 'hidden',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#FFFDF8',
     position: 'relative',
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowOffset: { width: 0, height: 4 },
-    shadowRadius: 8,
-    elevation: 5,
+    borderWidth: 3,
+    borderColor: '#D7AA54',
+    shadowColor: '#8D682D',
+    shadowOpacity: 0.18,
+    shadowOffset: { width: 0, height: 3 },
+    shadowRadius: 5,
+    elevation: 3,
   },
   categoryImage: {
     width: '100%',
@@ -1625,13 +1713,24 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.4)',
   },
   categoryName: {
-    color: '#1A1A1A',
+    color: '#3D2918',
     textAlign: 'center',
     fontWeight: '600',
-    fontSize: 11,
-    marginTop: 3,
-    width: '100%',
-    height: 22,
+    fontSize: 13,
+    lineHeight: 17,
+    marginTop: 6,
+    width: 128,
+    height: 34,
+  },
+  featureCategoriesSection: {
+    marginHorizontal: 12,
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 4,
+    borderRadius: 24,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#E8C88B',
   },
 
   noCategoriesText: {
@@ -2396,25 +2495,26 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: 20,
-    marginTop: 8,
-    minHeight: 54,
-    backgroundColor: '#FFF3E8',
-    borderBottomWidth: 1,
-    borderBottomColor: '#FFE0C4',
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 8,
+    minHeight: 72,
+    overflow: 'hidden',
   },
   brandLogo: { width: 135, height: 44, marginRight: 18 },
-  walletStrip: { flexDirection: 'row', alignItems: 'center', minHeight: 76, marginHorizontal: 16, marginTop: 12, marginBottom: 2, paddingHorizontal: 14, borderRadius: 20, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#FFE0C4', shadowColor: '#C65A13', shadowOpacity: 0.10, shadowOffset: { width: 0, height: 4 }, shadowRadius: 8, elevation: 3, gap: 10 },
-  walletMain: { flex: 1.2, minWidth: 145, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  walletIcon: { width: 54, height: 54, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: '#FF7900' },
-  walletTitle: { color: '#172033', fontSize: 11, fontWeight: '800' },
-  walletAmount: { color: '#111827', fontSize: 18, fontWeight: '800', marginTop: 2 },
-  walletMetric: { flex: 1, minWidth: 70, borderLeftWidth: 1, borderLeftColor: '#E8C8AD', paddingLeft: 14 },
-  walletMetricLabel: { color: '#293548', fontSize: 11, fontWeight: '600' },
-  walletMetricValue: { color: '#111827', fontSize: 17, fontWeight: '800', marginTop: 2 },
-  walletButton: { minHeight: 44, borderRadius: 24, paddingHorizontal: 17, backgroundColor: '#F96500', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  walletButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
-  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 2, paddingHorizontal: 6 },
+  walletStrip: { flexDirection: 'row', alignItems: 'center', minHeight: 42, marginHorizontal: 16, marginTop: 8, marginBottom: 2, padding: 2, borderRadius: 24, backgroundColor: '#FFF', borderWidth: 1, borderColor: '#FFB67F', shadowColor: '#C65A13', shadowOpacity: 0.10, shadowOffset: { width: 0, height: 2 }, shadowRadius: 5, elevation: 2, overflow: 'hidden' },
+  walletMain: { flex: 1.25, minWidth: 112, alignSelf: 'stretch', overflow: 'hidden', borderRadius: 22 },
+  walletMainFill: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 7, gap: 6 },
+  walletIcon: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: '#FFFFFF30' },
+  walletMainText: { flex: 1 },
+  walletTitle: { color: '#301500', fontSize: 8, fontWeight: '900' },
+  walletAmount: { color: '#FFF', fontSize: 12, fontWeight: '900', marginTop: 1 },
+  walletMetric: { flex: 1, minWidth: 0, alignSelf: 'center', borderLeftWidth: 1, borderLeftColor: '#E8C8AD', paddingLeft: 5, paddingVertical: 2 },
+  walletMetricLabel: { color: '#293548', fontSize: 8, fontWeight: '700' },
+  walletMetricValue: { color: '#111827', fontSize: 9, fontWeight: '800', marginTop: 1 },
+  walletButton: { minHeight: 28, borderRadius: 18, paddingHorizontal: 9, marginHorizontal: 2, backgroundColor: '#F44B00', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 },
+  walletButtonText: { color: '#FFFFFF', fontSize: 8, fontWeight: '800' },
+  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-around', rowGap: 8, paddingHorizontal: 6 },
 
   locationWrapper: {
     flexDirection: "row",
@@ -2437,11 +2537,13 @@ const styles = StyleSheet.create({
   },
 
   locationLabel: {
-    fontSize: 11,
-    lineHeight: 15,
-    color: "#8A97A6",
-    fontWeight: "600"
+    fontSize: 18,
+    lineHeight: 21,
+    color: '#E95B0B',
+    fontWeight: '900',
+    letterSpacing: -0.4,
   },
+  locationNameRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
 
 
 

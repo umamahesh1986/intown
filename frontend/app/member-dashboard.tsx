@@ -25,7 +25,7 @@ import {
   FALLBACK_CATEGORY_IMAGE,
 } from '../utils/categoryImageList';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { createElement, useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -47,7 +47,6 @@ import { setNavShop } from '../utils/navCache';
 import { CustomerWalletCard } from '../components/CustomerWalletCard';
 import { GradientSectionHeading } from '../components/GradientSectionHeading';
 import { DealsStrip } from '../components/DealsStrip';
-import { INCoinsWalletCard } from '../components/incoins/INCoinsWalletCard';
 import { NearbyMerchantCard, sortSpecialOffersFirst, hasSpecialOffer } from '../components/NearbyMerchantCard';
 import { trackOfferEvent } from '../utils/offerAnalytics';
 
@@ -281,7 +280,39 @@ export default function MemberDashboard() {
   const [uploading, setUploading] = useState(false);
 
 
+  const placeholderItems = ['Tomato', 'Tea', 'Cricket Bat', 'Apple', 'Paracetamol', 'Milk', 'Bread', 'Rice'];
   const placeholderAnim = useRef(new Animated.Value(0)).current;
+  const placeholderOpacity = placeholderAnim.interpolate({
+    inputRange: [0, 0.2, 0.8, 1],
+    outputRange: [0, 1, 1, 0],
+  });
+  const placeholderTranslateY = placeholderAnim.interpolate({
+    inputRange: [0, 0.2, 0.8, 1],
+    outputRange: [16, 0, 0, -16],
+  });
+
+  useEffect(() => {
+    let isMounted = true;
+    const animatePlaceholder = () => {
+      placeholderAnim.setValue(0);
+      Animated.timing(placeholderAnim, {
+        toValue: 1,
+        duration: 1800,
+        easing: Easing.inOut(Easing.cubic),
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (!finished || !isMounted) return;
+        setPlaceholderIndex((previous) => (previous + 1) % placeholderItems.length);
+        animatePlaceholder();
+      });
+    };
+    animatePlaceholder();
+    return () => {
+      isMounted = false;
+      placeholderAnim.stopAnimation();
+    };
+  }, [placeholderAnim, placeholderItems.length]);
+
   const contentScrollRef = useRef<ScrollView | null>(null);
   const nearbyShopsListRef = useRef<FlatList<any> | null>(null);
   const nearbyShopsOffsetRef = useRef(0);
@@ -291,9 +322,6 @@ export default function MemberDashboard() {
   const CARD_WIDTH = 172;
 
 
-  const CATEGORY_CARD_WIDTH = 104;
-  const CATEGORY_CARD_GAP = 12;
-
   const dropdownAnim = useRef(new Animated.Value(0)).current;
 
   // ===== MEMBER CAROUSEL STATE =====
@@ -301,6 +329,8 @@ export default function MemberDashboard() {
   const carouselRef = useRef<ScrollView | null>(null);
   const categoriesScrollRef = useRef<ScrollView | null>(null);
   const categoryCardEntries = useRef(new Map<string, { floatY: Animated.Value; pressScale: Animated.Value; entrance: Animated.Value }>()).current;
+  const CATEGORY_CARD_WIDTH = 132;
+  const CATEGORY_CARD_GAP = 12;
   const getCategoryCardEntry = (id: string | number) => {
     const key = String(id);
     if (!categoryCardEntries.has(key)) categoryCardEntries.set(key, { floatY: new Animated.Value(0), pressScale: new Animated.Value(1), entrance: new Animated.Value(0) });
@@ -405,57 +435,10 @@ export default function MemberDashboard() {
   }, [location?.latitude, location?.longitude, isLocationLoading]));
 
   const stopCategoriesAutoScroll = () => { };
-  
   const categoryColumns = [];
   for (let i = 0; i < categories.length; i += 2) {
     categoryColumns.push(categories.slice(i, i + 2));
   }
-
-  const placeholderItems = [
-    'Tomato',
-    'Tea',
-    'Cricket Bat',
-    'Apple',
-    'Paracetamol',
-    'Milk',
-    'Bread',
-    'Rice',
-    'Cough Syrup',
-    'Hair Cut',
-  ];
-  const placeholderOpacity = placeholderAnim.interpolate({
-    inputRange: [0, 0.2, 0.8, 1],
-    outputRange: [0, 1, 1, 0],
-  });
-  const placeholderTranslateY = placeholderAnim.interpolate({
-    inputRange: [0, 0.2, 0.8, 1],
-    outputRange: [16, 0, 0, -16],
-  });
-
-  useEffect(() => {
-    let isMounted = true;
-
-    const animatePlaceholder = () => {
-      placeholderAnim.setValue(0);
-      Animated.timing(placeholderAnim, {
-        toValue: 1,
-        duration: 1800,
-        easing: Easing.inOut(Easing.cubic),
-        useNativeDriver: true,
-      }).start(({ finished }) => {
-        if (!finished || !isMounted) return;
-        setPlaceholderIndex((prev) => (prev + 1) % placeholderItems.length);
-        animatePlaceholder();
-      });
-    };
-
-    animatePlaceholder();
-
-    return () => {
-      isMounted = false;
-      placeholderAnim.stopAnimation();
-    };
-  }, [placeholderAnim, placeholderItems.length]);
 
   useEffect(() => {
     const loadCustomerMeta = async () => {
@@ -940,8 +923,12 @@ export default function MemberDashboard() {
 
 
           {/* HEADER */}
-          <LinearGradient colors={['#FFFDF9', '#FFF4E8', '#FFE8D2']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.header}>
-            <LinearGradient pointerEvents="none" colors={['#FFD987', '#FF9E21', '#FF6B00']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.headerArc} />
+          <View style={styles.header}>
+            <Image
+              source={require('../assets/topright.png')}
+              style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
+              resizeMode="cover"
+            />
           
             {/* LOCATION */}
             <TouchableOpacity
@@ -949,46 +936,44 @@ export default function MemberDashboard() {
               onPress={() => setShowLocationModal(true)}
             >
               <View style={styles.locationIconBox}>
-              <Image source={require('../assets/branding/icon.png')} style={{ width: 42, height: 42, borderRadius: 12 }} resizeMode="contain" />
+                <Image source={require('../assets/branding/icon.png')} style={{ width: 38, height: 38 }} resizeMode="contain" />
               </View>
 
               <View style={styles.locationCopy}>
-                <Text style={styles.locationLabel}>YOUR LOCATION</Text>
-                <Text style={styles.locationName} numberOfLines={1}>
-                  {getLocationDisplayText()}
-                </Text>
-                {location?.city && !isPlusCode(location.city) && location.city !== getLocationDisplayText() && (
-                  <Text style={styles.locationCityText} numberOfLines={1}>
-                    {location.city}
+                <Text style={styles.locationLabel}>INtown</Text>
+                <View style={styles.locationNameRow}>
+                  <Text style={styles.locationName} numberOfLines={1}>
+                    {location?.city && !isPlusCode(location.city) && location.city !== getLocationDisplayText()
+                      ? `${getLocationDisplayText()}, ${location.city}`
+                      : getLocationDisplayText()}
                   </Text>
-                )}
+                  <Ionicons name="location" size={12} color="#E95B0B" />
+                </View>
               </View>
             </TouchableOpacity>
 
-            {/* RIGHT ICONS */}
             <View style={styles.headerIcons}>
-
-              {/* Notification */}
               <NotificationBell iconSize={20} iconColor="#333" buttonStyle={styles.notificationIconBtn} />
-
-              {/* Profile */}
               <TouchableOpacity
-                style={styles.headerIconBtn}
+                style={styles.headerProfileButton}
                 onPress={(e) => {
                   e.stopPropagation();
                   toggleDropdown();
                 }}
+                accessibilityRole="button"
+                accessibilityLabel="Profile menu"
               >
-                {profileImage ? (
-                  <Image source={{ uri: profileImage }} style={{ width: 36, height: 36, borderRadius: 18 }} resizeMode="contain" />
-                ) : (
-                  <Ionicons name="person-outline" size={22} color="#FF8C00" />
-                )}
+                <View style={styles.headerIconBtn}>
+                  {profileImage ? (
+                    <Image source={{ uri: profileImage }} style={{ width: 36, height: 36, borderRadius: 18 }} resizeMode="contain" />
+                  ) : (
+                    <Ionicons name="person-outline" size={22} color="#FF8C00" />
+                  )}
+                </View>
               </TouchableOpacity>
-
             </View>
 
-          </LinearGradient>
+          </View>
 
           {/* Membership Banner */}
           {/* <View style={styles.membershipBanner}>
@@ -1006,9 +991,14 @@ export default function MemberDashboard() {
           {/* SEARCH */}
           <TouchableWithoutFeedback onPress={() => setShowSuggestions(false)}>
             <View style={styles.searchContainer}>
-
+              <LinearGradient
+                colors={['#FFC857', '#F36B11']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.searchGradientBorder}
+              >
               <View style={styles.searchBox}>
-                <Ionicons name="search" size={24} color="#999" style={styles.searchIcon} />
+                <Ionicons name="search" size={17} color="#D88A55" style={styles.searchIcon} />
                 <TextInput
                   style={styles.searchInput}
                   placeholder=""
@@ -1029,24 +1019,14 @@ export default function MemberDashboard() {
                     }
                   }}
                   onFocus={() => {
+                    setIsSearchFocused(true);
                     router.push('/search');
                   }}
-
-                  onBlur={() => {
-                    setIsSearchFocused(false);
-                  }}
+                  onBlur={() => setIsSearchFocused(false)}
                   onSubmitEditing={handleSearch}
-                  placeholderTextColor="#999"
+                  placeholderTextColor="#9B8170"
                 />
-                {/* MIC / Voice search → opens dedicated search page */}
-                <TouchableOpacity
-                  style={styles.filterButton}
-                  onPress={() => router.push({ pathname: '/search', params: { source: 'member', voice: '1' } })}
-                  testID="member-dashboard-mic-btn"
-                >
-                  <Ionicons name="mic" size={22} color="#FF8C00" />
-                </TouchableOpacity>
-                {searchQuery.length === 0 && (
+                {searchQuery.length === 0 && !isSearchFocused && (
                   <View pointerEvents="none" style={styles.animatedPlaceholder}>
                     <Text style={styles.animatedPlaceholderPrefix}>Search for </Text>
                     <Animated.Text
@@ -1059,7 +1039,26 @@ export default function MemberDashboard() {
                     </Animated.Text>
                   </View>
                 )}
+                {/* MIC / Voice search → opens dedicated search page */}
+                <TouchableOpacity
+                  style={styles.filterButton}
+                  onPress={() => router.push({ pathname: '/search', params: { source: 'member', voice: '1' } })}
+                  testID="member-dashboard-mic-btn"
+                >
+                  <Ionicons name="mic" size={16} color="#E96711" />
+                </TouchableOpacity>
+                <View style={styles.searchActionDivider} />
+                <TouchableOpacity
+                  style={styles.filterButton}
+                  onPress={() => router.push('/search')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open search filters"
+                  testID="member-dashboard-search-filter-btn"
+                >
+                  <Ionicons name="options-outline" size={17} color="#E96711" />
+                </TouchableOpacity>
               </View>
+              </LinearGradient>
               {showSuggestions && suggestions.length > 0 && (
                 <View style={styles.suggestionBox}>
                   {suggestions.map((item, index) => (
@@ -1085,7 +1084,7 @@ export default function MemberDashboard() {
             </View>
           </TouchableWithoutFeedback>
 
-          <CustomerWalletCard balance={walletBalance} unavailable={walletUnavailable} today={todaySavedAmount} month={monthSavedAmount} year={yearSavedAmount} onOpen={() => router.push('/wallet')} testID="member-dashboard-wallet-link" />
+          <CustomerWalletCard balance={walletBalance} unavailable={walletUnavailable} today={todaySavedAmount} month={monthSavedAmount} year={yearSavedAmount} showSavings={false} showMemberBadge={false} balanceLabel="Available Balance" largeBalanceLabel showTapHint={false} showBrandText={false} onOpen={() => router.push('/wallet')} testID="member-dashboard-wallet-link" />
 
           {/* ===== MEMBER CAROUSEL ===== */}
           {/* <View style={styles.carouselWrapper}>
@@ -1117,6 +1116,7 @@ export default function MemberDashboard() {
 
           <DealsStrip
             shops={nearbyShops}
+            loading={isNearbyLoading}
             onPressShop={async (shop) => {
               trackOfferEvent(shop?.id, 'TAP', 'deals_strip');
               await setNavShop(shop);
@@ -1141,21 +1141,41 @@ export default function MemberDashboard() {
 </View> */}
           {/* CATEGORIES */}
           <View style={[styles.dashboardSection, styles.categorySection]}>
-            <LinearGradient
-              pointerEvents="none"
-              colors={['#FFF8F0', '#FFF1DF', '#FFF9F4']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFillObject}
+            <Image
+              source={require('../assets/feature.png')}
+              style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
+              resizeMode="stretch"
             />
 
-            {/* TITLE ROW */}
             <View style={[styles.sectionHeader, { marginTop: 0 }]}>
-              <GradientSectionHeading>Feature Categories</GradientSectionHeading>
-
-              {/* <TouchableOpacity>
-                <Text style={styles.viewAll}>View All</Text>
-              </TouchableOpacity> */}
+              <View style={styles.featureHeading}>
+                <View style={styles.featureHeadingRow}>
+                  <View style={styles.featureBadge}>
+                    <Ionicons name="trophy" size={14} color="#FFF4CF" />
+                  </View>
+                  <Text accessibilityRole="header" style={styles.featureHeadingText}>FAVOURITE CATEGORIES</Text>
+                </View>
+                <View style={styles.featureHeadingRule}>
+                  <View style={styles.featureWaveLines}>
+                    {Platform.OS === 'web' ? createElement('svg', {
+                      width: 170,
+                      height: 12,
+                      viewBox: '0 0 170 12',
+                      fill: 'none',
+                      'aria-hidden': true,
+                    },
+                    createElement('path', { d: 'M1 8 C24 9 34 3 59 4 C83 5 96 10 119 8 C139 6 151 2 169 3', stroke: '#D85C17', strokeWidth: 1.6 }),
+                    createElement('path', { d: 'M5 10 C28 11 43 5 63 6 C86 7 99 11 121 9 C142 7 152 4 167 5', stroke: '#B9A989', strokeWidth: 0.8 }),
+                    createElement('path', { d: 'M18 4 C39 6 50 10 74 9 C99 8 111 3 135 4 C148 5 158 7 168 8', stroke: '#C9C0B4', strokeWidth: 0.7 }),
+                    createElement('path', { d: 'M34 11 C51 8 63 5 81 5 C100 5 110 9 130 10', stroke: '#E6C978', strokeWidth: 0.6 })) : <>
+                      <View style={styles.featureWaveOrange} />
+                      <View style={styles.featureWaveGold} />
+                      <View style={styles.featureWaveGray} />
+                    </>}
+                  </View>
+                  <Ionicons name="sparkles" size={11} color="#D5A63A" />
+                </View>
+              </View>
             </View>
 
             <ScrollView
@@ -1165,7 +1185,7 @@ export default function MemberDashboard() {
               snapToInterval={CATEGORY_CARD_WIDTH + CATEGORY_CARD_GAP}
               decelerationRate="fast"
               style={{ flexGrow: 0, flexShrink: 0 }}
-                contentContainerStyle={styles.categoriesCarouselContent}
+              contentContainerStyle={styles.categoriesCarouselContent}
               onScrollBeginDrag={stopCategoriesAutoScroll}
             >
               {categoryColumns.map((column, columnIndex) => (
@@ -1195,11 +1215,7 @@ export default function MemberDashboard() {
                           accessibilityRole="button"
                         >
                           <View style={styles.categoryImageContainer}>
-                            <Image
-                              source={getCategoryImage(category, index)}
-                              style={styles.categoryImage}
-                              resizeMode="contain"
-                            />
+                            <Image source={getCategoryImage(category, index)} style={styles.categoryImage} resizeMode="contain" />
                           </View>
                           <Text style={styles.categoryName} numberOfLines={2}>{category.name}</Text>
                         </Pressable>
@@ -1252,35 +1268,46 @@ export default function MemberDashboard() {
 
           {/* MERCHANT SHOP LIST CAROUSEL */}
           {nearbyShops.length > 0 && (
-            <View style={styles.dashboardSection}>
+            <View style={[styles.dashboardSection, styles.nearbyShopsSection]}>
+              <Image
+                source={require('../assets/shope.png')}
+                style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
+                resizeMode="cover"
+              />
               <View style={[styles.sectionHeader, { marginTop: 0 }]}>
-                <GradientSectionHeading style={styles.sectionTitle}>INtown Privilege Nearby Shops</GradientSectionHeading>
+                <View style={styles.nearbyShopsHeading}>
+                  <View style={styles.nearbyShopsCrest}>
+                    <Ionicons name="shield" size={27} color="#F0D290" />
+                    <Ionicons name="star" size={11} color="#FFF8E8" style={styles.nearbyShopsCrestStar} />
+                  </View>
+                  <Text accessibilityRole="header" style={styles.nearbyShopsTitle}>INTOWN PRIVILEGE NEARBY SHOPS</Text>
+                </View>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <TouchableOpacity
                     accessibilityRole="button"
                     accessibilityLabel="Scroll nearby shops left"
                     style={styles.nearbyScrollButton}
                     onPress={() => {
-                      const offset = Math.max(0, nearbyShopsOffsetRef.current - 280);
+                      const offset = Math.max(0, nearbyShopsOffsetRef.current - 374);
                       nearbyShopsDirectionRef.current = -1;
                       nearbyShopsOffsetRef.current = offset;
                       nearbyShopsListRef.current?.scrollToOffset({ offset, animated: true });
                     }}
                   >
-                    <Ionicons name="chevron-back" size={18} color="#FF5900" />
+                    <Ionicons name="chevron-back" size={22} color="#FFF8EA" />
                   </TouchableOpacity>
                   <TouchableOpacity
                     accessibilityRole="button"
                     accessibilityLabel="Scroll nearby shops right"
                     style={styles.nearbyScrollButton}
                     onPress={() => {
-                      const offset = Math.min(nearbyShopsMaxOffsetRef.current, nearbyShopsOffsetRef.current + 280);
+                      const offset = Math.min(nearbyShopsMaxOffsetRef.current, nearbyShopsOffsetRef.current + 374);
                       nearbyShopsDirectionRef.current = 1;
                       nearbyShopsOffsetRef.current = offset;
                       nearbyShopsListRef.current?.scrollToOffset({ offset, animated: true });
                     }}
                   >
-                    <Ionicons name="chevron-forward" size={18} color="#FF5900" />
+                    <Ionicons name="chevron-forward" size={22} color="#FFF8EA" />
                   </TouchableOpacity>
                 </View>
               </View>
@@ -1327,9 +1354,6 @@ export default function MemberDashboard() {
           )}
 
           {/* FOOTER */}
-             {/* REWARDS SECTION */}
-          <INCoinsWalletCard role="customer" />
-
           <Footer dashboardType="member" />
         </ScrollView>
 
@@ -1443,6 +1467,20 @@ export default function MemberDashboard() {
                 <Text style={styles.userPanelTag}>Plan: {currentPlan}</Text>
               </View>
             </View>
+
+            <TouchableOpacity
+              style={styles.userPanelItem}
+              onPress={() => {
+                closeDropdown();
+                router.push({ pathname: '/account' as any, params: { from: 'member' } });
+              }}
+              accessibilityRole="link"
+              accessibilityLabel="Edit profile"
+              testID="member-menu-edit-profile-btn"
+            >
+              <Ionicons name="create-outline" size={22} color="#FF8C00" />
+              <Text style={styles.userPanelText}>Edit Profile</Text>
+            </TouchableOpacity>
 
             <TouchableOpacity
               style={styles.userPanelItem}
@@ -1641,12 +1679,30 @@ export default function MemberDashboard() {
 const styles = StyleSheet.create({
   dashboardSection: { paddingHorizontal: 18, marginTop: 20 },
   nearbyScrollButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FFF0E2',
+    backgroundColor: '#E87524',
+    borderWidth: 1.5,
+    borderColor: '#C65C16',
+  },
+  nearbyShopsHeading: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  nearbyShopsCrest: { width: 30, height: 32, alignItems: 'center', justifyContent: 'center' },
+  nearbyShopsCrestStar: { position: 'absolute', top: 10 },
+  nearbyShopsTitle: { color: '#4A321D', fontFamily: 'serif', fontSize: 17, fontWeight: '800', letterSpacing: 0.15 },
+  nearbyShopsSection: {
+    marginHorizontal: 12,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 4,
+    borderWidth: 1,
+    borderColor: '#EABF65',
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#D9570D',
   },
   categorySection: {
     marginHorizontal: 12,
@@ -1672,10 +1728,8 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
     paddingHorizontal: 18,
     minHeight: 72,
-    backgroundColor: '#FFFDFC',
     overflow: 'hidden',
   },
-  headerArc: { position: 'absolute', top: -48, right: -38, width: 280, height: 128, borderRadius: 110, transform: [{ rotate: '-17deg' }], opacity: 0.88 },
   rightContainer: {
     display: 'flex',
     flexDirection: 'row',
@@ -1784,42 +1838,61 @@ const styles = StyleSheet.create({
   uploadBtnText: { color: '#fff', fontWeight: '600', marginLeft: 6 },
 
   searchContainer: {
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingTop: 1,
+    paddingBottom: 8,
+  },
+  searchGradientBorder: {
+    height: 36,
+    padding: 2,
+    borderRadius: 20,
+    shadowColor: '#F36B12',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.16,
+    shadowRadius: 5,
+    elevation: 2,
   },
   searchBox: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    height: 54,
+    borderRadius: 17,
     borderWidth: 1,
-    borderColor: '#F4DCC8',
-    shadowColor: '#A84A09',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.07,
-    shadowRadius: 12,
-    elevation: 3,
+    borderColor: '#FFF0D4',
+    paddingHorizontal: 9,
   },
-  searchIcon: { marginRight: 12 },
-  searchInput: { flex: 1, fontSize: 16 },
+  searchIcon: { marginRight: 7 },
+  searchInput: {
+    flex: 1,
+    fontSize: 13,
+    color: '#1A1A1A',
+    paddingVertical: 0,
+  },
   animatedPlaceholder: {
     position: 'absolute',
-    left: 52,
-    right: 16,
+    left: 33,
+    right: 66,
+    top: 0,
+    bottom: 0,
     flexDirection: 'row',
     alignItems: 'center',
   },
-  animatedPlaceholderPrefix: {
-    ...FontStylesWithFallback.body,
-    color: '#999999',
+  animatedPlaceholderPrefix: { color: '#9B8170', fontSize: 13 },
+  animatedPlaceholderWord: { color: '#D85C17', fontSize: 13, fontWeight: '500' },
+  filterButton: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 2,
   },
-  animatedPlaceholderWord: {
-    ...FontStylesWithFallback.body,
-    color: '#F15A00',
-    fontWeight: '500',
+  searchActionDivider: {
+    width: 1,
+    height: 17,
+    backgroundColor: '#EBD4C2',
+    marginHorizontal: 2,
   },
-
   section: { padding: 16 },
   sectionTitle: { fontSize: 16, fontWeight: '800', marginBottom: 0, color: '#1A1A1A' },
 
@@ -1835,31 +1908,34 @@ const styles = StyleSheet.create({
     paddingRight: 12,
   },
   categoryColumn: {
-    width: 104,
+    width: 132,
     marginRight: 12,
     gap: 12,
   },
   categoryCard: {
-    width: 104,
+    width: 132,
+    height: 142,
     marginBottom: 0,
     alignItems: 'center',
+    justifyContent: 'flex-start',
+    paddingTop: 4,
   },
   categoryImageContainer: {
-    width: 104,
-    height: 104,
-    borderRadius: 22,
+    width: 108,
+    height: 108,
+    borderRadius: 54,
     overflow: 'hidden',
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#FFE5D0',
+    backgroundColor: 'rgba(255, 250, 235, 0.82)',
+    borderWidth: 3,
+    borderColor: '#D5AE63',
     position: 'relative',
-    shadowColor: '#B74D0A',
-    shadowOpacity: 0.12,
-    shadowOffset: { width: 0, height: 5 },
-    shadowRadius: 12,
-    elevation: 4,
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#876127',
+    shadowOpacity: 0.18,
+    shadowOffset: { width: 0, height: 3 },
+    shadowRadius: 5,
+    elevation: 3,
   },
   categoryImage: {
     width: '100%',
@@ -1874,13 +1950,14 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.4)',
   },
   categoryName: {
-    color: '#17143B',
+    color: '#3B2A19',
     textAlign: 'center',
-    fontWeight: '700',
-    fontSize: 11,
+    fontWeight: '600',
+    fontSize: 14,
+    lineHeight: 18,
     marginTop: 6,
-    width: 104,
-    height: 28,
+    width: 128,
+    height: 34,
   },
 
   summarySection: {
@@ -2003,6 +2080,42 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     marginBottom: 12,
+  },
+  featureHeading: { alignSelf: 'flex-start' },
+  featureHeadingRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  featureBadge: {
+    width: 25,
+    height: 25,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#A83B16',
+    borderWidth: 1,
+    borderColor: '#E4B64E',
+  },
+  featureHeadingText: {
+    color: '#4A321D',
+    fontFamily: 'serif',
+    fontSize: 18,
+    fontWeight: '800',
+    letterSpacing: 0.2,
+  },
+  featureHeadingRule: { flexDirection: 'row', alignItems: 'center', marginLeft: 31, marginTop: -2, gap: 3 },
+  featureWaveLines: { width: 170, height: 12, justifyContent: 'center', overflow: 'hidden' },
+  featureWaveOrange: {
+    position: 'absolute', left: 0, right: 0, top: 4, height: 5,
+    borderTopWidth: 2, borderTopColor: '#D85C17', borderRadius: 60,
+    transform: [{ rotate: '-1deg' }, { skewX: '-20deg' }],
+  },
+  featureWaveGold: {
+    position: 'absolute', left: 7, right: 2, top: 2, height: 7,
+    borderTopWidth: 1, borderTopColor: '#D5A63A', borderRadius: 60,
+    transform: [{ rotate: '2deg' }, { skewX: '-18deg' }],
+  },
+  featureWaveGray: {
+    position: 'absolute', left: 2, right: 10, top: 6, height: 5,
+    borderTopWidth: 1, borderTopColor: 'rgba(120, 112, 100, 0.55)', borderRadius: 60,
+    transform: [{ rotate: '-2deg' }, { skewX: '-16deg' }],
   },
   viewAll: {
     color: '#F15A24',
@@ -2636,29 +2749,31 @@ const styles = StyleSheet.create({
 
   locationIconBox: {
     flexShrink: 0,
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    backgroundColor: '#FFF0E7',
-    borderWidth: 1,
-    borderColor: '#FFE0CE',
+    width: 40,
+    height: 40,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 10,
+    marginRight: 8,
   },
 
   locationLabel: {
-    fontSize: 11,
-    lineHeight: 15,
-    color: '#8C7A73',
-    fontWeight: '600',
+    fontSize: 18,
+    lineHeight: 21,
+    color: '#E95B0B',
+    fontWeight: '900',
+    letterSpacing: -0.4,
+  },
+  locationNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
   },
 
   locationName: {
-    fontSize: 14,
-    lineHeight: 21,
-    fontWeight: "700",
-    color: '#1B1938',
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '600',
+    color: '#5C4A3E',
   },
   locationCityText: {
     fontSize: 11,
@@ -2669,12 +2784,15 @@ const styles = StyleSheet.create({
   },
 
   headerIcons: {
+    position: 'relative',
+    zIndex: 5,
     flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
   },
 
   headerIconBtn: {
+    zIndex: 5,
     width: 36,
     height: 36,
     borderRadius: 18,
@@ -2682,13 +2800,10 @@ const styles = StyleSheet.create({
     borderColor: "#FF8C00",
     justifyContent: "center",
     alignItems: "center",
-    marginLeft: 12,
+    marginLeft: 0,
     backgroundColor: "#fff",
   },
-  filterButton: {
-    padding: 6,
-    marginLeft: 6,
-  },
+  headerProfileButton: { alignItems: 'center', marginLeft: 10 },
   notificationIconBtn: {
     width: 36,
     height: 36,

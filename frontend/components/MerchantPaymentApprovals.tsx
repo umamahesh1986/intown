@@ -22,8 +22,9 @@ function expiryTime(payment: PendingPayment): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-export function MerchantPaymentApprovals({ merchantId, token, onApproved }: {
+export function MerchantPaymentApprovals({ merchantId, token, onApproved, compact = false }: {
   merchantId: string | number | null; token?: string | null; onApproved?: () => void;
+  compact?: boolean;
 }) {
   const [payments, setPayments] = useState<PendingPayment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -81,22 +82,23 @@ export function MerchantPaymentApprovals({ merchantId, token, onApproved }: {
     finally { lock.current = false; setBusy(null); setRevision(value => value + 1); }
   };
 
-  return <View style={[styles.section, merchantCardSurface]} testID="merchant-payment-approvals">
+  return <View style={[merchantCardSurface, styles.section, compact && styles.sectionCompact]} testID="merchant-payment-approvals">
     <MerchantCardAccent />
-    <View style={styles.heading}>
-      <View style={styles.wallet}><Ionicons name="wallet-outline" color="#FFF" size={23} /><View style={styles.coin}><Text style={styles.coinText}>₹</Text></View></View>
+    <View style={[styles.heading, compact && styles.headingCompact]}>
+      <View style={[styles.wallet, compact && styles.walletCompact]}><Ionicons name="wallet-outline" color="#FFF" size={compact ? 12 : 23} /><View style={styles.coin}><Text style={styles.coinText}>₹</Text></View></View>
       <View style={styles.headingCopy}>
         <View style={styles.titleRow}>
-          <GradientSectionHeading>INCoins approvals</GradientSectionHeading>
+          {compact ? <Text style={styles.compactTitle}>INCoins approvals</Text> : <GradientSectionHeading>INCoins approvals</GradientSectionHeading>}
           <LinearGradient colors={['#FF7928', '#FF3E67']} style={styles.count}><Text style={styles.countText}>{payments.length}</Text></LinearGradient>
         </View>
-        <Text style={styles.headingSubtitle}>Review payments and approve INCoins</Text>
+        <Text style={[styles.headingSubtitle, compact && styles.headingSubtitleCompact]}>Review payments and approve INCoins</Text>
       </View>
       <TouchableOpacity style={styles.refresh} accessibilityRole="button" accessibilityLabel="Refresh INCoins approvals" onPress={() => setRevision(value => value + 1)}><Ionicons name="refresh" size={17} color="#FF6900" /></TouchableOpacity>
     </View>
     {!!error && <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text>}
     {!!notice && <Text style={styles.notice} accessibilityLiveRegion="polite">{notice}</Text>}
-    {loading && <ActivityIndicator color="#FF8A00" />}
+    {loading && <ActivityIndicator color="#FF8A00" size={compact ? 'small' : 'large'} />}
+    {compact && !loading && payments.length === 0 && !error && <Text style={styles.emptyCompact}>No payments awaiting approval</Text>}
     {payments.map(payment => {
       const expires = expiryTime(payment);
       const remaining = expires === null ? null : Math.max(0, Math.ceil((expires - now) / 1000));
@@ -135,9 +137,13 @@ export function MerchantPaymentApprovals({ merchantId, token, onApproved }: {
 
 const styles = StyleSheet.create({
   section: { marginHorizontal: 16, marginTop: 16, padding: 16, paddingTop: 20, backgroundColor: '#FFFDFC', borderRadius: 26, borderWidth: 1, borderColor: '#FFE0BC', overflow: 'hidden', shadowColor: '#E98830', shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.1, shadowRadius: 12, elevation: 3 },
+  sectionCompact: { marginHorizontal: 0, marginTop: 0, padding: 7, paddingTop: 9, borderRadius: 12 },
   topLine: { position: 'absolute', top: 0, left: 0, right: 0, height: 6 },
   heading: { flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 12 }, headingCopy: { flex: 1, minWidth: 0 }, titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 }, headingSubtitle: { fontSize: 12, lineHeight: 18, color: '#72819B', marginTop: 4 },
+  headingCompact: { gap: 5, marginBottom: 2 }, headingSubtitleCompact: { fontSize: 6, lineHeight: 8, marginTop: 2 }, emptyCompact: { color: '#72819B', fontSize: 6, lineHeight: 8, marginTop: 2 },
+  compactTitle: { color: '#F36C0A', fontSize: 7, lineHeight: 9, fontWeight: '800', textTransform: 'uppercase' },
   wallet: { width: 44, height: 44, borderRadius: 15, backgroundColor: '#FF8A00', alignItems: 'center', justifyContent: 'center', marginRight: 2 },
+  walletCompact: { width: 22, height: 22, borderRadius: 7, marginRight: 0 },
   coin: { position: 'absolute', right: -3, top: -5, width: 17, height: 17, backgroundColor: '#FFD044', borderRadius: 9, alignItems: 'center', justifyContent: 'center' }, coinText: { color: '#9D5B00', fontSize: 10, fontWeight: '800' },
   count: { minWidth: 21, height: 21, paddingHorizontal: 5, borderRadius: 11, alignItems: 'center', justifyContent: 'center' }, countText: { fontSize: 12, fontWeight: '700', color: '#FFF' },
   refresh: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#FFF3E3', alignItems: 'center', justifyContent: 'center' },

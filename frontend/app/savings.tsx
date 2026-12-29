@@ -1,5 +1,5 @@
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl, TextInput } from 'react-native';
-import { useState, useEffect, useCallback } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl, TextInput, ImageBackground, Animated, Easing } from 'react-native';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -74,6 +74,21 @@ export default function Savings() {
     lifetime: 0,
     totalTransactions: 0,
   });
+  const walletMoney = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(walletMoney, { toValue: 1, duration: 700, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
+        Animated.delay(350),
+        Animated.timing(walletMoney, { toValue: 2, duration: 700, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
+        Animated.delay(450),
+        Animated.timing(walletMoney, { toValue: 0, duration: 0, useNativeDriver: true }),
+      ]),
+    );
+    animation.start();
+    return () => animation.stop();
+  }, [walletMoney]);
 
   // Savings Calculator state
   const [monthlySpend, setMonthlySpend] = useState('10000');
@@ -286,63 +301,72 @@ export default function Savings() {
       <View style={styles.summaryContainer}>
         <View style={styles.summaryCard}>
           <View style={styles.summaryIconContainer}>
-            <Ionicons name="today" size={24} color="#FF8C00" />
+            <Ionicons name="today" size={17} color="#FFF" />
           </View>
-          <Text style={styles.summaryLabel}>Today</Text>
-          <Text style={styles.summaryValue}>{formatCurrency(summary.today)}</Text>
+          <View style={styles.summaryCopy}><Text style={styles.summaryLabel}>Today</Text><View style={styles.summaryValueRow}><Text style={styles.summaryValue}>{formatCurrency(summary.today)}</Text><Ionicons name="caret-up" size={8} color="#28B876" /></View></View>
         </View>
 
         <View style={styles.summaryCard}>
           <View style={styles.summaryIconContainer}>
-            <Ionicons name="calendar" size={24} color="#FF8C00" />
+            <Ionicons name="calendar" size={17} color="#FFF" />
           </View>
-          <Text style={styles.summaryLabel}>Month</Text>
-          <Text style={[styles.summaryValue, { color: '#0F172A' }]}>
-            {formatCurrency(summary.thisMonth)}
-          </Text>
+          <View style={styles.summaryCopy}><Text style={styles.summaryLabel}>Month</Text><View style={styles.summaryValueRow}><Text style={styles.summaryValue}>{formatCurrency(summary.thisMonth)}</Text><Ionicons name="trending-up" size={8} color="#FF6B35" /></View></View>
         </View>
 
         <View style={styles.summaryCard}>
-          <View style={styles.summaryIconContainer}>
-            <Ionicons name="trending-up" size={24} color="#FF8C00" />
+          <View style={[styles.summaryIconContainer, styles.summaryIconYear]}>
+            <Ionicons name="trending-up" size={17} color="#FFF" />
           </View>
-          <Text style={styles.summaryLabel}>Year</Text>
-          <Text style={[styles.summaryValue, { color: '#0F172A' }]}>
-            {formatCurrency(summary.thisYear)}
-          </Text>
+          <View style={styles.summaryCopy}><Text style={styles.summaryLabel}>Year</Text><Text style={styles.summaryValue}>{formatCurrency(summary.thisYear)}</Text></View>
         </View>
       </View>
 
       {/* Total Savings Banner */}
-      <View style={styles.totalBanner}>
-        <Ionicons name="wallet" size={32} color="#FFF" />
+      <ImageBackground source={require('../assets/saving.png')} resizeMode="cover" imageStyle={styles.totalBannerImage} style={styles.totalBanner}>
+        <View style={styles.totalIcon}>
+          <Ionicons name="wallet" size={19} color="#FFF" />
+          <Animated.View pointerEvents="none" style={[styles.walletCoin, {
+            opacity: walletMoney.interpolate({ inputRange: [0, 0.35, 1, 1.65, 2], outputRange: [0, 1, 1, 1, 0] }),
+            transform: [
+              { translateX: 0 },
+              { translateY: walletMoney.interpolate({ inputRange: [0, 1, 2], outputRange: [8, 0, -9] }) },
+              { scale: walletMoney.interpolate({ inputRange: [0, 1, 2], outputRange: [0.75, 1, 0.75] }) },
+            ],
+          }]}><Text style={styles.walletCoinText}>₹</Text></Animated.View>
+          <Animated.View pointerEvents="none" style={[styles.walletCoin, styles.walletCoinSecond, {
+            opacity: walletMoney.interpolate({ inputRange: [0, 0.35, 1, 1.65, 2], outputRange: [0, 1, 1, 1, 0] }),
+            transform: [
+              { translateX: 0 },
+              { translateY: walletMoney.interpolate({ inputRange: [0, 1, 2], outputRange: [8, 0, -9] }) },
+              { scale: walletMoney.interpolate({ inputRange: [0, 1, 2], outputRange: [0.75, 1, 0.75] }) },
+            ],
+          }]}><Text style={styles.walletCoinText}>₹</Text></Animated.View>
+        </View>
         <View style={styles.totalBannerText}>
           <Text style={styles.totalLabel}>Total Lifetime Savings</Text>
           <Text style={styles.totalValue}>{formatCurrency(summary.lifetime)}</Text>
         </View>
-        <Text style={styles.totalTransactions}>
-          {summary.totalTransactions} Transactions
-        </Text>
-      </View>
+        <View style={styles.totalTransactions}><Ionicons name="list" size={10} color="#FFF" /><Text style={styles.totalTransactionsText}>{summary.totalTransactions} Transactions</Text></View>
+      </ImageBackground>
 
       {/* Transactions Section */}
       <View style={styles.transactionsSection}>
-        <Text style={styles.sectionTitle}>Recent Transactions</Text>
+        <View style={styles.sectionHeadingRow}><Text style={styles.sectionTitle}>Recent Transactions</Text><View style={styles.sectionDot} /></View>
 
         {transactions.length === 0 ? (
           <View style={styles.emptyState}>
-            <Ionicons name="receipt-outline" size={60} color="#DDD" />
+            <View style={styles.emptyIllustration}><Ionicons name="receipt" size={34} color="#FFB04A" /><Ionicons name="gift" size={28} color="#F05A00" style={styles.emptyGift} /></View>
             <Text style={styles.emptyTitle}>No Savings Yet</Text>
             <Text style={styles.emptyText}>
               Start shopping at INtown partner stores to earn savings on every purchase!
             </Text>
-            {/* <TouchableOpacity
+            <TouchableOpacity
               style={styles.exploreButton}
               onPress={() => router.push('/member-dashboard')}
             >
-              <Ionicons name="search" size={20} color="#FFF" />
-              <Text style={styles.exploreButtonText}>Explore Shops</Text>
-            </TouchableOpacity> */}
+              <Text style={styles.exploreButtonText}>Explore Partner Stores</Text>
+              <Ionicons name="chevron-forward" size={14} color="#FFF" />
+            </TouchableOpacity>
           </View>
         ) : (
           <View style={styles.transactionsGrid}>
@@ -393,25 +417,36 @@ export default function Savings() {
 
       {/* How It Works */}
       <View style={styles.howItWorks}>
-        <Text style={styles.howItWorksTitle}>How Savings Work</Text>
+        <View style={styles.howItWorksHeader}>
+          <Text style={styles.howItWorksTitle}>How Savings Work</Text>
+          <View style={styles.easyStepsBadge}><Text style={styles.easyStepsText}>3 Easy Steps</Text></View>
+        </View>
+        <View style={styles.howItWorksDivider} />
         <View style={styles.stepContainer}>
+          <View pointerEvents="none" style={styles.stepConnector} />
           <View style={styles.step}>
             <View style={styles.stepNumber}>
               <Text style={styles.stepNumberText}>1</Text>
             </View>
-            <Text style={styles.stepText}>Shop at INtown partner stores</Text>
+            <View style={styles.stepIcon}><Ionicons name="storefront" size={19} color="#F36C0A" /></View>
+            <View style={styles.stepCopy}><Text style={styles.stepText}>Shop at INtown partner stores</Text><Text style={styles.stepSubtext}>View your earned rewards, vouchers & cashback</Text></View>
+            <Ionicons name="chevron-forward" size={17} color="#F29A68" />
           </View>
           <View style={styles.step}>
             <View style={styles.stepNumber}>
               <Text style={styles.stepNumberText}>2</Text>
             </View>
-            <Text style={styles.stepText}>Pay using INtown app</Text>
+            <View style={styles.stepIcon}><Ionicons name="phone-portrait" size={19} color="#4B5563" /></View>
+            <View style={styles.stepCopy}><Text style={styles.stepText}>Pay using INtown app</Text><Text style={styles.stepSubtext}>Pay from your cashback online.</Text></View>
+            <Ionicons name="chevron-forward" size={17} color="#F29A68" />
           </View>
           <View style={styles.step}>
             <View style={styles.stepNumber}>
               <Text style={styles.stepNumberText}>3</Text>
             </View>
-            <Text style={styles.stepText}>Get instant savings on every purchase</Text>
+            <View style={styles.stepIcon}><Ionicons name="gift" size={21} color="#F36C0A" /></View>
+            <View style={styles.stepCopy}><Text style={styles.stepText}>Get instant savings on every purchase</Text><Text style={styles.stepSubtext}>Earn on every purchase.</Text></View>
+            <Ionicons name="chevron-forward" size={17} color="#F29A68" />
           </View>
         </View>
       </View>
@@ -453,9 +488,10 @@ export default function Savings() {
         accessibilityRole="button"
         accessibilityLabel="Open My Rewards"
       >
-        <Ionicons name="gift-outline" size={20} color="#FF8A00" />
-        <Text style={styles.rewardsButtonText}>My Rewards</Text>
-        <Ionicons name="chevron-forward" size={18} color="#999" />
+        <View style={styles.rewardsIcon}><Ionicons name="gift" size={15} color="#FFF" /></View>
+        <View style={styles.rewardsCopy}><Text style={styles.rewardsButtonText}>My Rewards</Text><Text style={styles.rewardsSubtitle}>View your earned rewards, vouchers &amp; cashback</Text></View>
+        <Text style={styles.rewardsLink}>Explore Rewards</Text>
+        <Ionicons name="chevron-forward" size={13} color="#FF7900" />
       </TouchableOpacity>
 
       {isRegularUser ? <SavingsCalculator /> : <FullSavingsView />}
@@ -464,36 +500,43 @@ export default function Savings() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F5F5F5' },
+  container: { flex: 1, backgroundColor: '#FFFEFC' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: 16,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    minHeight: 36,
     backgroundColor: '#FFF',
     borderBottomWidth: 1,
     borderBottomColor: '#EEE',
   },
-  backButton: { width: 40, height: 40, justifyContent: 'center' },
-  headerTitle: { fontSize: 18, fontWeight: '600', color: '#1A1A1A' },
+  backButton: { width: 26, height: 26, justifyContent: 'center' },
+  headerTitle: { fontSize: 11, lineHeight: 15, fontWeight: '700', color: '#263449' },
   rewardsButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFF',
-    marginHorizontal: 16,
-    marginTop: 12,
-    marginBottom: 4,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 12,
+    backgroundColor: '#FFF8EE',
+    marginHorizontal: 0,
+    marginTop: 0,
+    marginBottom: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+    minHeight: 40,
+    borderBottomWidth: 1,
+    borderColor: '#F4DDC5',
   },
+  rewardsIcon: { width: 25, height: 25, borderRadius: 8, backgroundColor: '#FF7900', alignItems: 'center', justifyContent: 'center', marginRight: 8 },
+  rewardsCopy: { flex: 1, minWidth: 0 },
   rewardsButtonText: {
-    flex: 1,
-    marginLeft: 10,
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#1A1A1A',
+    fontSize: 9,
+    lineHeight: 12,
+    fontWeight: '700',
+    color: '#273449',
   },
+  rewardsSubtitle: { color: '#687487', fontSize: 7, lineHeight: 9, marginTop: 1 },
+  rewardsLink: { color: '#E65C00', fontSize: 7, fontWeight: '600', marginRight: 2 },
   loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   loadingText: { marginTop: 12, fontSize: 16, color: '#666' },
   content: { flex: 1 },
@@ -668,72 +711,109 @@ const styles = StyleSheet.create({
   // Full Savings View Styles (for members/merchants)
   summaryContainer: {
     flexDirection: 'row',
-    padding: 16,
-    gap: 12,
+    paddingHorizontal: 6,
+    paddingTop: 0,
+    paddingBottom: 6,
+    gap: 5,
   },
   summaryCard: {
     flex: 1,
-    backgroundColor: '#FFF',
-    borderRadius: 12,
-    padding: 12,
-    alignItems: 'center',
-  },
-  summaryIconContainer: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#FFF3E0',
+    flexDirection: 'row',
+    backgroundColor: '#FFFEFC',
+    borderColor: '#F1E0D2',
+    borderWidth: 1,
+    borderRadius: 9,
+    paddingHorizontal: 5,
+    paddingVertical: 5,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
+    minHeight: 50,
+    position: 'relative',
   },
-  summaryLabel: { fontSize: 12, color: '#666', marginBottom: 4 },
-  summaryValue: { fontSize: 18, fontWeight: 'bold', color: '#0F172A' },
+  summaryIconContainer: {
+    width: 25,
+    height: 25,
+    borderRadius: 13,
+    backgroundColor: '#FF7900',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 0,
+    marginRight: 8,
+    shadowColor: '#F36C0A',
+    shadowOpacity: 0.22,
+    shadowRadius: 5,
+    elevation: 2,
+  },
+  summaryIconYear: { backgroundColor: '#F5A800', shadowColor: '#F5A800' },
+  summaryCopy: { alignItems: 'flex-start', minWidth: 0 },
+  summaryValueRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  summaryLabel: { fontSize: 7, lineHeight: 9, color: '#667085', marginBottom: 1 },
+  summaryValue: { fontSize: 9, lineHeight: 12, fontWeight: '700', color: '#263449' },
   totalBanner: {
-    backgroundColor: '#FF8A00',
-    marginHorizontal: 16,
-    borderRadius: 16,
-    padding: 20,
+    position: 'relative',
+    overflow: 'hidden',
+    marginHorizontal: 8,
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+    height: 76,
+    minHeight: 76,
     flexDirection: 'row',
     alignItems: 'center',
   },
-  totalBannerText: { flex: 1, marginLeft: 16 },
-  totalLabel: { fontSize: 14, color: 'rgba(255,255,255,0.8)' },
-  totalValue: { fontSize: 28, fontWeight: 'bold', color: '#FFF' },
+  totalBannerImage: { borderRadius: 10 },
+  totalIcon: { width: 29, height: 29, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.22)', alignItems: 'center', justifyContent: 'center' },
+  walletCoin: { position: 'absolute', right: 1, top: -2, width: 13, height: 13, borderRadius: 7, backgroundColor: '#FFE08A', alignItems: 'center', justifyContent: 'center', zIndex: 2 },
+  walletCoinSecond: { right: undefined, left: 1, top: undefined, bottom: -2, backgroundColor: '#FFD15B' },
+  walletCoinText: { fontSize: 8, lineHeight: 10, color: '#D85C00', fontWeight: '800' },
+  totalBannerText: { flex: 1, marginLeft: 8 },
+  totalLabel: { fontSize: 8, lineHeight: 11, color: 'rgba(255,255,255,0.9)' },
+  totalValue: { fontSize: 16, lineHeight: 19, fontWeight: '800', color: '#FFF' },
   totalTransactions: {
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.8)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
     backgroundColor: 'rgba(0,0,0,0.1)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
     borderRadius: 20,
   },
-  transactionsSection: { padding: 16 },
-  sectionTitle: { fontSize: 18, fontWeight: '600', color: '#1A1A1A', marginBottom: 16 },
+  totalTransactionsText: { fontSize: 7, color: '#FFF' },
+  transactionsSection: { paddingHorizontal: 0, paddingTop: 7, paddingBottom: 4 },
+  sectionHeadingRow: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 5, paddingBottom: 5, borderBottomWidth: 1, borderColor: '#F2E1D1' },
+  sectionDot: { width: 4, height: 4, borderRadius: 2, backgroundColor: '#FF7900' },
+  sectionTitle: { fontSize: 8, lineHeight: 11, fontWeight: '700', color: '#344054', marginBottom: 0 },
   emptyState: {
-    backgroundColor: '#FFF',
-    borderRadius: 16,
-    padding: 32,
+    backgroundColor: '#FFFEFC',
+    borderRadius: 0,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
     alignItems: 'center',
+    minHeight: 116,
+    justifyContent: 'center',
   },
-  emptyTitle: { fontSize: 18, fontWeight: '600', color: '#1A1A1A', marginTop: 16 },
+  emptyIllustration: { width: 54, height: 46, alignItems: 'center', justifyContent: 'center', position: 'relative' },
+  emptyGift: { position: 'absolute', right: -2, bottom: 0 },
+  emptyTitle: { fontSize: 10, lineHeight: 13, fontWeight: '700', color: '#263449', marginTop: 1 },
   emptyText: {
-    fontSize: 14,
-    color: '#666',
+    fontSize: 7,
+    color: '#536174',
     textAlign: 'center',
-    marginTop: 8,
-    lineHeight: 22,
+    marginTop: 2,
+    lineHeight: 10,
   },
   exploreButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FF8A00',
-    paddingHorizontal: 24,
-    paddingVertical: 14,
-    borderRadius: 12,
-    marginTop: 20,
+    justifyContent: 'center',
+    backgroundColor: '#FF6400',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 7,
+    marginTop: 5,
+    gap: 5,
   },
-  exploreButtonText: { color: '#FFF', fontSize: 16, fontWeight: '600', marginLeft: 8 },
+  exploreButtonText: { color: '#FFF', fontSize: 7, fontWeight: '600' },
   
   // Grid Layout for Transactions
   transactionsGrid: {
@@ -854,23 +934,45 @@ const styles = StyleSheet.create({
   transactionSavings: { fontSize: 13, color: '#4CAF50', marginTop: 2, fontWeight: '600' },
   transactionPaid: { fontSize: 12, color: '#666', marginTop: 2 },
   howItWorks: {
-    backgroundColor: '#FFF',
-    margin: 16,
-    borderRadius: 16,
-    padding: 20,
+    backgroundColor: '#FFF8F1',
+    marginHorizontal: 14,
+    marginTop: 14,
+    marginBottom: 18,
+    borderWidth: 1,
+    borderColor: '#FFE0CC',
+    borderRadius: 22,
+    paddingHorizontal: 24,
+    paddingTop: 20,
+    paddingBottom: 22,
+    shadowColor: '#BB6A36',
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 3,
   },
-  howItWorksTitle: { fontSize: 16, fontWeight: '600', color: '#1A1A1A', marginBottom: 16 },
-  stepContainer: { gap: 16 },
-  step: { flexDirection: 'row', alignItems: 'center' },
+  howItWorksHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
+  howItWorksTitle: { fontSize: 16, lineHeight: 21, fontWeight: '800', color: '#22242A' },
+  easyStepsBadge: { borderRadius: 20, borderWidth: 1, borderColor: '#FFD0AE', backgroundColor: '#FFE7D5', paddingHorizontal: 12, paddingVertical: 5 },
+  easyStepsText: { color: '#E65D19', fontSize: 11, fontWeight: '700' },
+  howItWorksDivider: { height: 1, backgroundColor: '#F6DCCB', marginBottom: 20 },
+  stepContainer: { gap: 14, position: 'relative' },
+  stepConnector: { position: 'absolute', left: 39, top: 35, bottom: 35, width: 1, backgroundColor: '#FFC397' },
+  step: { minWidth: 0, minHeight: 78, flexDirection: 'row', alignItems: 'center', gap: 14, position: 'relative', backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#FFE3D2', borderRadius: 16, paddingHorizontal: 15, paddingVertical: 12, shadowColor: '#C6754B', shadowOpacity: 0.04, shadowRadius: 5, shadowOffset: { width: 0, height: 3 }, elevation: 1 },
   stepNumber: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    position: 'absolute',
+    left: 16,
+    top: 12,
+    zIndex: 2,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
     backgroundColor: '#FF8A00',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
   },
-  stepNumberText: { color: '#FFF', fontWeight: 'bold', fontSize: 14 },
-  stepText: { fontSize: 14, color: '#666', flex: 1 },
+  stepNumberText: { color: '#FFF', fontWeight: 'bold', fontSize: 10, lineHeight: 12 },
+  stepIcon: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#FFF0E3', alignItems: 'center', justifyContent: 'center' },
+  stepCopy: { flex: 1, minWidth: 0 },
+  stepText: { fontSize: 14, lineHeight: 18, color: '#24252A', fontWeight: '700', flex: 1 },
+  stepSubtext: { fontSize: 12, lineHeight: 16, color: '#737373', marginTop: 2 },
 });

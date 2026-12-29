@@ -58,15 +58,24 @@ try {
    CUSTOM OTP APIs (No Firebase)
 ================================ */
 
+const normalizeOtpMobileNumber = (mobileNumber: string) => {
+  const digits = mobileNumber.replace(/\D/g, '');
+  const nationalNumber = digits.length > 10 ? digits.slice(-10) : digits;
+  return nationalNumber.length === 10 ? `91${nationalNumber}` : digits;
+};
+
 export const sendOtpApi = async (mobileNumber: string) => {
   try {
     const response = await axios.post(`${OTP_API_BASE}/otp/`, {
-      mobileNumber: mobileNumber.replace(/\D/g, '').slice(-10),
+      mobileNumber: normalizeOtpMobileNumber(mobileNumber),
     }, { timeout: 15000 });
+    if (response.data?.success === false || response.data?.otpSent === false) {
+      throw new Error(response.data?.message || 'Failed to send OTP.');
+    }
     return response.data;
   } catch (error: any) {
     if (error.response) {
-      throw { message: error.response.data?.message || "Failed to send OTP" };
+      throw { message: error.response.data?.message || error.message || "Failed to send OTP" };
     } else if (error.request) {
       throw { message: "Network error. Please check your connection." };
     }
@@ -76,7 +85,7 @@ export const sendOtpApi = async (mobileNumber: string) => {
 export const verifyOtpApi = async (mobileNumber: string, otpCode: string) => {
   try {
     const response = await axios.post(`${OTP_API_BASE}/otp/verify`, {
-      mobileNumber,
+      mobileNumber: normalizeOtpMobileNumber(mobileNumber),
       otpCode,
     }, { timeout: 15000 });
     return response.data;

@@ -13,6 +13,7 @@ import {
   StatusBar,
   useWindowDimensions,
   Linking,
+  ImageBackground,
 } from 'react-native';
 import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -276,39 +277,14 @@ export default function RewardsScreen() {
         colors={['#EF7900', '#D94E00']}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={styles.header}
+        style={[styles.header, !historyOnly && styles.headerCompact]}
       >
-        <View
-          style={[
-            styles.headerContent,
-            isWide && styles.headerContentWide,
-            isDesktop && styles.headerContentDesktop,
-          ]}
-        >
-          <TouchableOpacity
-            onPress={() => {
-              if (router.canGoBack()) {
-                router.back();
-              } else {
-                router.replace('/member-dashboard');
-              }
-            }}
-            style={styles.iconBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-          >
+        <View style={[styles.headerContent, isWide && styles.headerContentWide, isDesktop && styles.headerContentDesktop]}>
+          <TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace('/member-dashboard')} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Back">
             <Ionicons name="arrow-back" size={20} color="#FFFFFF" />
           </TouchableOpacity>
-          <View style={styles.headerCopy}>
-            {/* <Text style={styles.headerEyebrow}>{historyOnly ? 'INCoins' : 'INCoins REWARDS'}</Text> */}
-            <Text style={styles.headerTitle}>{historyOnly ? 'INCoins History' : 'Rewards'}</Text>
-            {!historyOnly && (
-              <Text style={styles.headerSubtitle}>A little more value on every visit.</Text>
-            )}
-          </View>
-          <View style={styles.headerLogo} accessibilityLabel="Rewards">
-            <Ionicons name="gift" size={23} color="#FFFFFF" />
-          </View>
+          <View style={styles.headerCopy}><Text style={[styles.headerTitle, !historyOnly && styles.headerTitleCompact]}>{historyOnly ? 'INCoins History' : 'Rewards'}</Text></View>
+          <View style={styles.headerLogo} accessibilityLabel="Rewards"><Ionicons name="gift" size={23} color="#FFFFFF" /></View>
         </View>
       </LinearGradient>
 
@@ -321,6 +297,7 @@ export default function RewardsScreen() {
           isDesktop && styles.listContentDesktop,
           width < 760 && styles.listContentMobile,
           isCompact && styles.listContentCompact,
+          !historyOnly && styles.listContentRewards,
         ]}
         refreshControl={
           <RefreshControl
@@ -343,48 +320,52 @@ export default function RewardsScreen() {
                     colors={['#FFAD3B', '#F47A00', '#DF5D00']}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 1 }}
-                    style={[styles.card, isCompact && styles.cardCompact]}
+                    style={[styles.card, { height: isDesktop ? 360 : isWide ? 320 : isCompact ? 250 : 280 }, isCompact && styles.cardCompact]}
                   >
+                    <ImageBackground
+                      pointerEvents="none"
+                      source={require('../assets/rewards-banner.png')}
+                      resizeMode="stretch"
+                      style={styles.rewardsBannerImage}
+                      imageStyle={styles.rewardsBannerImageStyle}
+                    />
                     <View style={styles.cardGlow} />
                     <View style={styles.cardTop}>
-                      <View style={styles.badge}>
-                        <Ionicons name="ribbon-outline" size={16} color="#FFF" />
-                        <Text style={styles.badgeText}>INCoins REWARDS</Text>
+                      <View style={styles.heroHeading}>
+                        <View style={styles.heroHeadingIcon}><Ionicons name="trophy" size={22} color="#FFF" /></View>
+                        <View><Text style={styles.heroTitle}>MY REWARDS</Text><Text style={styles.heroSubtitle}>Your rewards. Your benefits.</Text></View>
                       </View>
-                      <Ionicons name="sparkles" size={21} color="#FFFFFF" />
+                      <TouchableOpacity
+                        onPress={redeem}
+                        disabled={redemptionLoading || !redemptionProfile || balance == null || !Number.isFinite(balance) || balance < 0}
+                        accessibilityRole="button"
+                        accessibilityLabel="Request INCoins redemption on WhatsApp"
+                        testID="rewards-redeem-whatsapp"
+                        style={[styles.claimButton, (redemptionLoading || !redemptionProfile || balance == null || !Number.isFinite(balance) || balance < 0) && { opacity: 0.55 }]}
+                      >
+                        {redemptionLoading ? <ActivityIndicator color="#8A430A" size="small" /> : <><Text style={styles.claimButtonText}>Claim INCoins</Text><Ionicons name="arrow-forward" size={13} color="#8A430A" /></>}
+                      </TouchableOpacity>
                     </View>
 
                     <View style={[styles.balanceContainer, isCompact && styles.balanceContainerCompact]}>
-                      <Text style={styles.balanceLabel}>YOUR AVAILABLE INCOINS</Text>
+                      <Text style={styles.balanceLabel}>AVAILABLE INCOINS</Text>
                       <Text style={[styles.balanceValue, isCompact && styles.balanceValueCompact]}>
-                        <AnimatedNumber value={balance} precision={2} />
+                        <AnimatedNumber value={balance} precision={0} />
+                        <Text style={styles.ptsUnit}> INCoins</Text>
                       </Text>
-                      <TouchableOpacity onPress={redeem} disabled={redemptionLoading || !redemptionProfile || balance == null || !Number.isFinite(balance) || balance < 0} accessibilityRole="button" accessibilityLabel="Request INCoins redemption on WhatsApp" testID="rewards-redeem-whatsapp" style={[styles.redeemButton, (redemptionLoading || !redemptionProfile || balance == null || !Number.isFinite(balance) || balance < 0) && { opacity: 0.55 }]}>
-                        {redemptionLoading ? <ActivityIndicator color="#FF7900" /> : <><Ionicons name="logo-whatsapp" size={19} color="#18A665" /><Text style={styles.redeemButtonText}>Redeem</Text><Ionicons name="arrow-forward" size={17} color="#FF7900" /></>}
-                      </TouchableOpacity>
                       {!!redemptionError && <View><Text style={styles.redemptionMessage}>{redemptionError}</Text><TouchableOpacity onPress={() => setRedemptionRetry(value => value + 1)}><Text style={styles.redemptionRetry}>Retry</Text></TouchableOpacity></View>}
                       {!!redemptionNotice && <Text style={styles.redemptionMessage} accessibilityLiveRegion="polite">{redemptionNotice}</Text>}
                     </View>
+                    <View style={[styles.heroStatsRow, isCompact && styles.heroStatsRowCompact]}>
+                      <View style={[styles.heroStatCard, isCompact && styles.heroStatCardCompact]}><View style={styles.heroStatIcon}><Ionicons name="star" size={15} color="#76420B" /></View><View><Text style={styles.heroStatLabel}>Total Earned</Text><Text style={styles.heroStatValue}><AnimatedNumber value={totalEarned} /></Text><Text style={styles.heroStatCaption}>INCoins</Text></View></View>
+                      <View style={[styles.heroStatCard, isCompact && styles.heroStatCardCompact]}><View style={styles.heroStatIcon}><Ionicons name="pie-chart" size={15} color="#76420B" /></View><View><Text style={styles.heroStatLabel}>Avg. INCoins</Text><Text style={styles.heroStatValue}><AnimatedNumber value={averagePoints} /></Text><Text style={styles.heroStatCaption}>Per Spend</Text></View></View>
+                    </View>
                   </LinearGradient>
                 </Animated.View>
-
-                <View style={styles.statsRow}>
-                  <Animated.View entering={FadeInDown.delay(100).duration(550).springify()} layout={LinearTransition.springify()} style={[styles.statCard, isCompact && styles.statCardCompact]}>
-                    <Ionicons name="trending-up-outline" size={18} color="#FF9B24" />
-                    <Text style={[styles.statValue, isCompact && styles.statCardCompactValue]}><AnimatedNumber value={totalEarned} /></Text>
-                    <Text style={[styles.statLabel, isCompact && styles.statCardCompactLabel]}>Total earned</Text>
-                  </Animated.View>
-                  <Animated.View entering={FadeInDown.delay(180).duration(550).springify()} layout={LinearTransition.springify()} style={[styles.statCard, isCompact && styles.statCardCompact]}>
-                    <Ionicons name="receipt-outline" size={18} color="#FF9B24" />
-                    <Text style={[styles.statValue, isCompact && styles.statCardCompactValue]}><AnimatedNumber value={pointActivity.length} /></Text>
-                    <Text style={[styles.statLabel, isCompact && styles.statCardCompactLabel]}>Transactions</Text>
-                  </Animated.View>
-                  <Animated.View entering={FadeInDown.delay(260).duration(550).springify()} layout={LinearTransition.springify()} style={[styles.statCard, isCompact && styles.statCardCompact]}>
-                    <Ionicons name="sparkles-outline" size={18} color="#FF9B24" />
-                    <Text style={[styles.statValue, isCompact && styles.statCardCompactValue]}><AnimatedNumber value={averagePoints} /></Text>
-                    <Text style={[styles.statLabel, isCompact && styles.statCardCompactLabel]}>Avg. INCoins</Text>
-                  </Animated.View>
-                </View>
+                <View style={[styles.nextRewardRow, isCompact && styles.nextRewardRowCompact]}><Ionicons name="trophy-outline" size={17} color="#D99820" /><Text style={styles.nextRewardText}>Next Reward: <Text style={styles.nextRewardEmphasis}>Keep earning INCoins</Text></Text><View style={styles.rewardProgressTrack}><View style={styles.rewardProgressFill} /></View><TouchableOpacity style={styles.rewardDetails} onPress={() => router.push('/member-card')}><Text style={styles.rewardDetailsText}>Details</Text><Ionicons name="arrow-forward" size={12} color="#E65A00" /></TouchableOpacity></View>
+                <TouchableOpacity style={styles.historyLink} onPress={() => router.push({ pathname: '/rewards', params: { historyOnly: 'true', from: String(from || 'member') } })} accessibilityRole="link" accessibilityLabel="Open INCoins History">
+                  <View style={styles.historyLinkIcon}><Ionicons name="time-outline" size={19} color="#FF7900" /></View><View style={styles.historyLinkCopy}><Text style={styles.historyLinkTitle}>INCoins History</Text><Text style={styles.historyLinkSubtitle}>View INCoins earned &amp; claimed</Text></View><Ionicons name="chevron-forward" size={20} color="#A7A7A7" />
+                </TouchableOpacity>
               </>
             )}
 
@@ -501,8 +482,24 @@ export default function RewardsScreen() {
 }
 
 const styles = StyleSheet.create({
-  redeemButton: { alignSelf: 'flex-start', marginTop: 16, flexDirection: 'row', gap: 8, alignItems: 'center', backgroundColor: '#FFF', borderRadius: 24, paddingHorizontal: 18, paddingVertical: 11 },
-  redeemButtonText: { color: '#F57500', fontSize: 14, fontWeight: '800' },
+  claimButton: {
+    minHeight: 30,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.9)',
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#793000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.24,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  claimButtonText: { color: '#D94E00', fontSize: 10, fontWeight: '900' },
   redemptionMessage: { color: '#FFF', fontSize: 12, lineHeight: 18, marginTop: 10 },
   redemptionRetry: { color: '#FFF', fontSize: 13, fontWeight: '700', textDecorationLine: 'underline', marginTop: 6 },
   container: {
@@ -625,8 +622,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingTop: 15,
   },
+  listContentRewards: { paddingHorizontal: 12, paddingTop: 12 },
+  rewardsBannerImage: { ...StyleSheet.absoluteFillObject },
+  rewardsBannerImageStyle: { width: '100%', height: '100%', resizeMode: 'stretch' },
+  headerCompact: { paddingTop: 8, paddingBottom: 8, borderBottomLeftRadius: 14, borderBottomRightRadius: 14, shadowOpacity: 0.12, elevation: 3 },
+  headerTitleCompact: { fontSize: 20, lineHeight: 26, marginTop: 0 },
   cardWrapper: {
-    marginBottom: 22,
+    marginBottom: 0,
     borderRadius: 30,
     elevation: 13,
     shadowColor: '#9E3900',
@@ -635,7 +637,7 @@ const styles = StyleSheet.create({
     shadowRadius: 23,
   },
   card: {
-    minHeight: 246,
+    minHeight: 280,
     overflow: 'hidden',
     padding: 26,
     borderWidth: 1.5,
@@ -643,8 +645,8 @@ const styles = StyleSheet.create({
     borderRadius: 30,
   },
   cardCompact: {
-    minHeight: 225,
-    padding: 19,
+    minHeight: 250,
+    padding: 16,
   },
   cardGlow: {
     position: 'absolute',
@@ -662,15 +664,19 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
+  heroHeading: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  heroHeadingIcon: { width: 54, height: 54, borderRadius: 17, borderWidth: 1, borderColor: 'rgba(255,255,255,0.75)', backgroundColor: 'rgba(122,45,0,0.22)', alignItems: 'center', justifyContent: 'center' },
+  heroTitle: { color: '#71310C', fontSize: 26, lineHeight: 30, fontWeight: '900', letterSpacing: 0.5 },
+  heroSubtitle: { color: '#71310C', fontSize: 12, lineHeight: 16, fontWeight: '600', marginTop: 2 },
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    backgroundColor: 'rgba(120, 47, 0, 0.48)',
     paddingVertical: 7,
     paddingHorizontal: 11,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.38)',
+    borderColor: 'rgba(255, 220, 145, 0.8)',
     borderRadius: 20,
   },
   badgeText: {
@@ -680,33 +686,57 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   balanceContainer: {
-    marginTop: 32,
+    marginTop: 14,
+    alignItems: 'center',
   },
   balanceContainerCompact: {
-    marginTop: 25,
+    marginTop: 12,
   },
   balanceLabel: {
     color: '#FFF9F0',
-    fontSize: 10,
-    fontWeight: '600',
-    letterSpacing: 1.5,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.1,
   },
   balanceValue: {
-    marginTop: 9,
-    color: '#FFFFFF',
-    fontSize: 43,
-    fontWeight: '800',
-    letterSpacing: -1.1,
+    marginTop: 3,
+    color: '#4A230B',
+    fontSize: 36,
+    fontWeight: '900',
+    letterSpacing: -0.6,
+    backgroundColor: '#F7C65A',
+    borderRadius: 24,
+    borderWidth: 2,
+    borderColor: '#FFF1BD',
+    paddingHorizontal: 28,
+    paddingVertical: 4,
   },
   balanceValueCompact: {
-    fontSize: 34,
+    fontSize: 27,
+    paddingHorizontal: 17,
   },
-  ptsUnit: {
-    color: '#FFF6E9',
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-  },
+  ptsUnit: { color: '#67340D', fontSize: 12, fontWeight: '800', letterSpacing: 0.2 },
+  heroStatsRow: { position: 'absolute', left: 26, right: 26, bottom: 12, flexDirection: 'row', justifyContent: 'space-between', gap: 14 },
+  heroStatCard: { width: 200, minHeight: 78, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 17, borderWidth: 1, borderColor: 'rgba(255,221,154,0.9)', backgroundColor: '#173454', shadowColor: '#552600', shadowOpacity: 0.25, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 4 },
+  heroStatsRowCompact: { left: 12, right: 12, gap: 8 },
+  heroStatCardCompact: { width: '48%', minHeight: 64, gap: 6, paddingHorizontal: 7, paddingVertical: 6 },
+  heroStatIcon: { width: 37, height: 37, borderRadius: 12, backgroundColor: '#F6D06E', alignItems: 'center', justifyContent: 'center' },
+  heroStatLabel: { color: '#FFDE91', fontSize: 11, lineHeight: 14, fontWeight: '700' },
+  heroStatValue: { color: '#FFFFFF', fontSize: 22, lineHeight: 25, fontWeight: '900' },
+  heroStatCaption: { color: '#FFCF5E', fontSize: 9, lineHeight: 11, fontWeight: '700' },
+  nextRewardRow: { minHeight: 74, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 22, paddingVertical: 12, borderBottomWidth: 1, borderColor: '#F2DDC8', backgroundColor: '#FFFEFC' },
+  nextRewardRowCompact: { minHeight: 88, flexWrap: 'wrap', gap: 8, paddingHorizontal: 12, justifyContent: 'center' },
+  nextRewardText: { color: '#7A3C17', fontSize: 14, fontWeight: '600', flexShrink: 1 },
+  nextRewardEmphasis: { color: '#E85D04', fontWeight: '800' },
+  rewardProgressTrack: { flex: 1, minWidth: 50, height: 9, borderRadius: 6, backgroundColor: '#FCE2CA', overflow: 'hidden' },
+  rewardProgressFill: { width: '100%', height: '100%', borderRadius: 6, backgroundColor: '#E9540B' },
+  rewardDetails: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  rewardDetailsText: { color: '#E65A00', fontSize: 12, fontWeight: '800' },
+  historyLink: { minHeight: 86, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 24, backgroundColor: '#FFFEFC', borderBottomWidth: 1, borderColor: '#F2DDC8', borderRadius: 0 },
+  historyLinkIcon: { width: 52, height: 52, borderRadius: 17, backgroundColor: '#FFF1E1', alignItems: 'center', justifyContent: 'center' },
+  historyLinkCopy: { flex: 1 },
+  historyLinkTitle: { color: '#66310F', fontSize: 17, fontWeight: '800' },
+  historyLinkSubtitle: { color: '#8A91A0', fontSize: 12, marginTop: 3 },
   balanceCreditButton: {
     minHeight: 48,
     flexDirection: 'row',
@@ -782,9 +812,9 @@ const styles = StyleSheet.create({
     minHeight: 108,
     padding: 14,
     borderWidth: 1.2,
-    borderColor: '#EBD8C6',
+    borderColor: '#F0C779',
     borderRadius: 20,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#FFF7E8',
     elevation: 3,
     shadowColor: '#7A3A10',
     shadowOffset: { width: 0, height: 3 },

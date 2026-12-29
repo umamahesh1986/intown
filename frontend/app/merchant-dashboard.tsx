@@ -730,62 +730,32 @@ export default function MerchantDashboard() {
         <View style={[styles.transactionsCard, merchantCardSurface]}>
       <MerchantCardAccent />
           <View style={[styles.transactionHeader, { marginTop: 10, alignItems: 'center' }]}>
-            {/* This View below uses row direction to keep title and brackets together */}
             <View style={{ flexDirection: 'row', alignItems: 'baseline', flex: 1 }}>
               <GradientSectionHeading style={[styles.sectionTitle, { margin: 0, fontSize: 18 }]}>Recent Business</GradientSectionHeading>
-              {/* <Text style={[styles.normalText, { fontSize: 10, color: '#888', marginLeft: 6 }]}>
-                (Calculated on visits)
-              </Text> */}
             </View>
-
-            <TouchableOpacity
-              onPress={() => setShowAllPayments(true)}
-              style={{ paddingVertical: 5 }}
-            >
+            <TouchableOpacity onPress={() => setShowAllPayments(true)} style={{ paddingVertical: 5 }}>
               <Text style={styles.viewAllText}>View All</Text>
             </TouchableOpacity>
           </View>
-
           {isSalesLoading ? (
-            <View style={styles.emptyState}>
-              <ActivityIndicator size="small" color="#FF8A00" />
-            </View>
+            <View style={styles.emptyState}><ActivityIndicator size="small" color="#FF8A00" /></View>
           ) : sales.length > 0 ? (
             sales.slice(0, 6).map((sale) => (
               <View key={sale.transactionId} style={styles.transactionRow}>
-                {/* Left: Customer Info */}
                 <View style={{ flex: 1.5 }}>
                   <Text style={styles.transactionMerchant} numberOfLines={1}>{sale.customerName}</Text>
                   <Text style={styles.transactionDate}>{sale.customerPhone}</Text>
-                  <Text style={[styles.transactionDate, { color: '#bbb' }]}>
-                    {formatTransactionDate(sale.transactionDate)}
-                  </Text>
+                  <Text style={[styles.transactionDate, { color: '#bbb' }]}>{formatTransactionDate(sale.transactionDate)}</Text>
                 </View>
-
-                {/* Right: Amounts aligned in columns */}
                 <View style={{ flex: 2.5, flexDirection: 'row', justifyContent: 'flex-end', gap: 5 }}>
-                  <View style={styles.transactionAmountBlock}>
-                    <Text style={styles.transactionAmountLabel}>Sales</Text>
-                    <Text style={styles.transactionAmountValue}>₹{(sale.totalSalesValue ?? 0).toFixed(0)}</Text>
-                  </View>
-                  <View style={styles.transactionAmountBlock}>
-                    <Text style={styles.transactionAmountLabel}>Disc.</Text>
-                    <Text style={styles.transactionAmountValue}>₹{(sale.totalDiscountGiven ?? 0).toFixed(0)}</Text>
-                  </View>
-                  <View style={styles.transactionAmountBlock}>
-                    <Text style={styles.transactionAmountLabel}>Recv.</Text>
-                    <Text style={[styles.transactionAmountValue, { color: '#4CAF50' }]}>
-                      ₹{(sale.totalAmountReceived ?? 0).toFixed(0)}
-                    </Text>
-                  </View>
+                  <View style={styles.transactionAmountBlock}><Text style={styles.transactionAmountLabel}>Sales</Text><Text style={styles.transactionAmountValue}>₹{(sale.totalSalesValue ?? 0).toFixed(0)}</Text></View>
+                  <View style={styles.transactionAmountBlock}><Text style={styles.transactionAmountLabel}>Disc.</Text><Text style={styles.transactionAmountValue}>₹{(sale.totalDiscountGiven ?? 0).toFixed(0)}</Text></View>
+                  <View style={styles.transactionAmountBlock}><Text style={styles.transactionAmountLabel}>Recv.</Text><Text style={[styles.transactionAmountValue, { color: '#4CAF50' }]}>₹{(sale.totalAmountReceived ?? 0).toFixed(0)}</Text></View>
                 </View>
               </View>
             ))
           ) : (
-            <View style={styles.emptyState}>
-              <Ionicons name="receipt-outline" size={48} color="#CCCCCC" />
-              <Text style={styles.emptyText}>No payments yet</Text>
-            </View>
+            <View style={styles.emptyState}><Ionicons name="receipt-outline" size={48} color="#CCCCCC" /><Text style={styles.emptyText}>No payments yet</Text></View>
           )}
         </View>
 

@@ -85,7 +85,7 @@ export default function ShareModal({
     }
     await openOrFallback(
       'instagram://app',
-      'https://www.instagram.com/intown830/',
+      'https://www.instagram.com/intownlocal/',
     );
   };
 

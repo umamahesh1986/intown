@@ -83,7 +83,27 @@ export const DealsStrip = ({ shops, onPressShop, loading = false }: DealsStripPr
     return () => clearInterval(timer);
   }, [umaImages.length]);
   if (deals.length === 0) {
-    return loading ? <View style={{ height: 306 * Math.max(1, fontScale) }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" /> : null;
+    if (loading) return <View style={{ height: 94 * Math.max(1, fontScale) }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />;
+    return (
+      <View style={styles.section} testID="deals-strip-empty">
+        <View style={styles.emptyCard}>
+          <LinearGradient colors={['#FF8A00', '#FF4D00']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.emptyTag}>
+            <Ionicons name="flash" size={12} color="#FFF" />
+            <Text style={styles.emptyTagText}>DEALS NEAR YOU</Text>
+          </LinearGradient>
+          <View style={styles.emptyCopy}>
+            <Text style={styles.emptyTitle}>No active deals nearby</Text>
+            <Text style={styles.emptySubtitle}>Check nearby partner stores for new offers.</Text>
+          </View>
+          {shops.length > 0 && (
+            <TouchableOpacity onPress={() => onPressShop(shops[0])} style={styles.emptyButton} accessibilityRole="button" accessibilityLabel="Explore nearby partner stores">
+              <Text style={styles.emptyButtonText}>Explore stores</Text>
+              <Ionicons name="arrow-forward" size={12} color="#FFF" />
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+    );
   }
   const fullWidth = showAll || deals.length === 1;
 
@@ -163,6 +183,14 @@ export const DealsStrip = ({ shops, onPressShop, loading = false }: DealsStripPr
 
 const styles = StyleSheet.create({
   section: { marginTop: 12, paddingHorizontal: 18 },
+  emptyCard: { minHeight: 82, borderRadius: 12, borderWidth: 1, borderColor: '#EAD7C2', backgroundColor: '#FFF9F1', padding: 10, flexDirection: 'row', alignItems: 'center', gap: 10, overflow: 'hidden' },
+  emptyTag: { position: 'absolute', top: 0, left: 0, flexDirection: 'row', alignItems: 'center', gap: 4, borderBottomRightRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
+  emptyTagText: { color: '#FFF', fontSize: 8, fontWeight: '800', letterSpacing: 0.25 },
+  emptyCopy: { flex: 1, minWidth: 0, marginTop: 11 },
+  emptyTitle: { color: '#263449', fontSize: 12, fontWeight: '800' },
+  emptySubtitle: { color: '#687487', fontSize: 9, lineHeight: 13, marginTop: 3 },
+  emptyButton: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#F36C0A', borderRadius: 999, paddingHorizontal: 9, paddingVertical: 7, marginTop: 12 },
+  emptyButtonText: { color: '#FFF', fontSize: 8, fontWeight: '700' },
   bannerControls: { position: 'absolute', top: 8, right: 8, zIndex: 2, flexDirection: 'row', alignItems: 'center', gap: 8 },
   countPill: { backgroundColor: '#BDF3C8', paddingHorizontal: 9, paddingVertical: 5, borderRadius: 999 },
   countText: { color: '#15351E', fontWeight: '800', fontSize: 11 },

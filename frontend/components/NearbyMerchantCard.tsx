@@ -53,7 +53,9 @@ export const NearbyMerchantCard = ({ shop, onPress, testID, memberStyle = false 
     animation.start();
     return () => animation.stop();
   }, [entrance, memberStyle]);
-  const cardWidth = Math.min(220, Math.max(160, viewportWidth * 0.165));
+  const cardWidth = memberStyle
+    ? Math.min(360, Math.max(280, viewportWidth * 0.31))
+    : Math.min(220, Math.max(160, viewportWidth * 0.165));
   const urls = extractImageUrls(shop.image ?? shop.s3ImageUrl);
   const imageUri = urls[0] ?? (typeof shop.image === 'string' ? shop.image : null);
   const shopName = shop.businessName || shop.shopName || shop.contactName || 'Shop';
@@ -68,20 +70,60 @@ export const NearbyMerchantCard = ({ shop, onPress, testID, memberStyle = false 
   const glowScale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.035] });
   const cardScale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.012] });
 
+  if (memberStyle) {
+    const memberOffer = offerText || offers[0] || 'Member savings available';
+    const rating = shop.rating ?? shop.averageRating;
+    const detail = rating
+      ? `${rating}${shop.ratingLabel ? ` ${shop.ratingLabel}` : ''}`
+      : shop.isOpen === false ? 'Closed now' : shop.isOpen ? 'Open today' : (shop.address || 'Nearby partner');
+    return (
+      <Animated.View style={[styles.memberCardWrap, { width: cardWidth, opacity: entrance, transform: [{ translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }, { scale: cardScale }] }]}>
+        <TouchableOpacity
+          style={[styles.memberReferenceCard, special && styles.memberReferenceCardSpecial]}
+          activeOpacity={0.88}
+          onPress={() => onPress(shop)}
+          testID={testID ?? `nearby-merchant-${shop.id}`}
+        >
+          <View style={styles.memberReferenceImageFrame}>
+            {heroUri ? (
+              <Image source={{ uri: heroUri }} style={styles.memberReferenceImage} resizeMode="stretch" />
+            ) : (
+              <Ionicons name="home" size={38} color="#FF8A00" />
+            )}
+          </View>
+          <View style={styles.memberReferenceContent}>
+            <LinearGradient colors={['#FF9A3D', '#D85812']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.memberReferenceCategory}>
+              <Text style={styles.memberReferenceCategoryText} numberOfLines={1}>{category}</Text>
+            </LinearGradient>
+            <Text style={styles.memberReferenceName} numberOfLines={1}>{shopName}</Text>
+            <View style={styles.memberReferenceDetail}>
+              <Ionicons name={rating ? 'star' : shop.isOpen ? 'location' : 'location-outline'} size={16} color={rating ? '#D9A83E' : '#3D8A68'} />
+              <Text style={styles.memberReferenceDetailText} numberOfLines={1}>{detail}</Text>
+            </View>
+            <LinearGradient colors={['#E1F2E4', '#C5E6CC']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.memberReferenceOffer}>
+              <Ionicons name="pricetag" size={14} color="#397A50" />
+              <Text style={styles.memberReferenceOfferText} numberOfLines={1}>{memberOffer}</Text>
+            </LinearGradient>
+          </View>
+        </TouchableOpacity>
+      </Animated.View>
+    );
+  }
+
   return (
     <Animated.View style={[styles.wrap, { width: cardWidth, opacity: entrance, transform: [{ translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }]} testID={special ? `nearby-merchant-pulse-${shop.id}` : undefined}>
     <TouchableOpacity
-      style={[styles.card, { width: cardWidth }, memberStyle && styles.memberCard, special && styles.cardSpecial, special && memberStyle && styles.memberCardSpecial]}
+      style={[styles.card, { width: cardWidth }, special && styles.cardSpecial]}
       activeOpacity={0.9}
       onPress={() => onPress(shop)}
       testID={testID ?? `nearby-merchant-${shop.id}`}
     >
-      <View style={[styles.imageWrapper, memberStyle && styles.memberImageWrapper, { height: Math.max(84, cardWidth * 0.52) }]}>
+      <View style={[styles.imageWrapper, { height: Math.max(84, cardWidth * 0.52) }]}>
         {heroUri ? (
           <Image source={{ uri: heroUri }} style={styles.image} resizeMode="contain" testID={offerImage ? `nearby-merchant-offer-image-${shop.id}` : undefined} />
         ) : (
           <View style={styles.imagePlaceholder}>
-            <Ionicons name="storefront" size={36} color="#FF8A00" />
+            <Ionicons name="home" size={36} color="#FF8A00" />
           </View>
         )}
         {special ? (
@@ -120,6 +162,74 @@ const ORANGE = '#FF8A00';
 
 const styles = StyleSheet.create({
   wrap: { width: 220, position: 'relative', alignSelf: 'stretch' },
+  memberCardWrap: { width: 320, height: 150, position: 'relative' },
+  memberReferenceCard: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 10,
+    borderWidth: 2.5,
+    borderColor: '#E28A38',
+    borderRadius: 18,
+    backgroundColor: '#FFFAEE',
+    overflow: 'hidden',
+    shadowColor: '#583A17',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.24,
+    shadowRadius: 9,
+    elevation: 5,
+  },
+  memberReferenceCardSpecial: { borderColor: '#E28A38' },
+  memberReferenceImageFrame: {
+    width: 112,
+    height: 112,
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: '#B58B4D',
+    backgroundColor: '#F8EDDA',
+  },
+  memberReferenceImage: { width: '100%', height: '100%' },
+  memberReferenceContent: { flex: 1, minWidth: 0, justifyContent: 'center', gap: 5 },
+  memberReferenceCategory: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#E4BD6F',
+    shadowColor: '#843D15',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 3,
+    elevation: 2,
+  },
+  memberReferenceCategoryText: { color: '#FFF', fontSize: 12, lineHeight: 15, fontWeight: '700' },
+  memberReferenceName: { color: '#18553D', fontSize: 17, lineHeight: 21, fontWeight: '800' },
+  memberReferenceDetail: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
+  memberReferenceDetailText: { flex: 1, color: '#62503B', fontSize: 13, lineHeight: 17 },
+  memberReferenceOffer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    alignSelf: 'stretch',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: '#C69B54',
+    shadowColor: '#4A321D',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.18,
+    shadowRadius: 3,
+    elevation: 2,
+  },
+  memberReferenceOfferText: { flex: 1, color: '#315C3E', fontSize: 13, lineHeight: 17, fontWeight: '700' },
   card: {
     flex: 1,
     width: 220,

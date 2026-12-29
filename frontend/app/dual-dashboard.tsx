@@ -45,6 +45,7 @@ import { DealsStrip } from '../components/DealsStrip';
 import { SavingsStatCards } from '../components/SavingsStatCards';
 import { CustomerWalletCard } from '../components/CustomerWalletCard';
 import { GradientSectionHeading } from '../components/GradientSectionHeading';
+import { FeatureCategoriesHeading } from '../components/FeatureCategoriesHeading';
 import { getSavingsPeriodTotals } from '../utils/savingsTotals';
 import { INCoinsWalletCard } from '../components/incoins/INCoinsWalletCard';
 import { getWalletDetails } from '../utils/walletApi';
@@ -99,7 +100,7 @@ const DUMMY_CATEGORIES = [
   { id: '5', name: 'Fashion' },
   { id: '6', name: 'Electronics' },
 ];
-const CATEGORY_CARD_WIDTH = 100;
+const CATEGORY_CARD_WIDTH = 132;
 const CATEGORY_CARD_GAP = 12;
 
 /* ===============================
@@ -304,6 +305,7 @@ export default function DualDashboard() {
   const [merchantTransactions, setMerchantTransactions] = useState<Transaction[]>([]);
   const [userTypeLabel, setUserTypeLabel] = useState<string>('Dual');
   const [searchQuery, setSearchQuery] = useState('');
+  const searchBorderAnim = useRef(new Animated.Value(0)).current;
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
@@ -313,6 +315,15 @@ export default function DualDashboard() {
   const [customerContactName, setCustomerContactName] = useState<string | null>(null);
   const [merchantContactName, setMerchantContactName] = useState<string | null>(null);
   const [merchantShopName, setMerchantShopName] = useState<string | null>(null);
+
+  useEffect(() => {
+    const pulse = Animated.loop(Animated.sequence([
+      Animated.timing(searchBorderAnim, { toValue: 1, duration: 1400, useNativeDriver: false }),
+      Animated.timing(searchBorderAnim, { toValue: 0, duration: 1400, useNativeDriver: false }),
+    ]));
+    pulse.start();
+    return () => pulse.stop();
+  }, [searchBorderAnim]);
   const [profileImage, setProfileImage] = useState<string | null>(null);
   const [categories, setCategories] = useState<Category[]>(DUMMY_CATEGORIES);
   const [customerTotals, setCustomerTotals] = useState<{
@@ -328,6 +339,11 @@ export default function DualDashboard() {
   const [isCustomerLoading, setIsCustomerLoading] = useState(false);
   const [isMerchantLoading, setIsMerchantLoading] = useState(false);
   const [nearbyShops, setNearbyShops] = useState<any[]>([]);
+  const nearbyShopsListRef = useRef<FlatList<any> | null>(null);
+  const nearbyShopsOffsetRef = useRef(0);
+  const nearbyShopsMaxOffsetRef = useRef(0);
+  const nearbyShopsViewportWidthRef = useRef(Dimensions.get('window').width);
+  const nearbyShopsDirectionRef = useRef(1);
   const [isNearbyLoading, setIsNearbyLoading] = useState(true);
   const [merchantDetails, setMerchantDetails] = useState<MerchantDetails | null>(null);
   const [isMerchantDetailsLoading, setIsMerchantDetailsLoading] = useState(false);
@@ -363,6 +379,25 @@ export default function DualDashboard() {
   const [showAllTransactions, setShowAllTransactions] = useState(false);
   const CARD_WIDTH = 172;
   const orderedNearbyShops = useMemo(() => sortSpecialOffersFirst(nearbyShops), [nearbyShops]);
+
+  useEffect(() => {
+    if (activeTab !== 'customer' || nearbyShops.length < 2) return;
+    const timer = setInterval(() => {
+      const maxOffset = nearbyShopsMaxOffsetRef.current;
+      if (maxOffset <= 0) return;
+      let nextOffset = nearbyShopsOffsetRef.current + nearbyShopsDirectionRef.current * 1.5;
+      if (nextOffset >= maxOffset) {
+        nextOffset = maxOffset;
+        nearbyShopsDirectionRef.current = -1;
+      } else if (nextOffset <= 0) {
+        nextOffset = 0;
+        nearbyShopsDirectionRef.current = 1;
+      }
+      nearbyShopsOffsetRef.current = nextOffset;
+      nearbyShopsListRef.current?.scrollToOffset({ offset: nextOffset, animated: false });
+    }, 32);
+    return () => clearInterval(timer);
+  }, [activeTab, nearbyShops.length]);
   // Keep offscreen category images unloaded until their column is visible.
   const [visibleCategoryColumns, setVisibleCategoryColumns] = useState<Set<number>>(() => new Set([0, 1, 2, 3]));
   const categoryViewability = useRef({ itemVisiblePercentThreshold: 10 }).current;
@@ -889,6 +924,7 @@ export default function DualDashboard() {
     <SafeAreaView style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
+        <Image pointerEvents="none" source={require('../assets/topright.png')} style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]} resizeMode="cover" />
 
         {/* LOCATION */}
         <TouchableOpacity
@@ -896,19 +932,19 @@ export default function DualDashboard() {
           onPress={() => setShowLocationModal(true)}
         >
           <View style={styles.locationIconCircle}>
-            <Image source={require('../assets/branding/icon.png')} style={{ width: 32, height: 32, borderRadius: 7 }} resizeMode="contain" />
+            <Image source={require('../assets/branding/icon.png')} style={{ width: 38, height: 38 }} resizeMode="contain" />
           </View>
 
           <View style={styles.locationTextContainer}>
-            <Text style={styles.welcomeText}>YOUR LOCATION</Text>
-            <Text style={styles.locationText} numberOfLines={1}>
-              {getLocationDisplayText()}
-            </Text>
-            {location?.city && !isPlusCode(location.city) && location.city !== getLocationDisplayText() && (
-              <Text style={styles.locationCityText} numberOfLines={1}>
-                {location.city}
+            <Text style={styles.welcomeText}>INtown</Text>
+            <View style={styles.locationRow}>
+              <Text style={styles.locationText} numberOfLines={1}>
+                {location?.city && !isPlusCode(location.city) && location.city !== getLocationDisplayText()
+                  ? `${getLocationDisplayText()}, ${location.city}`
+                  : getLocationDisplayText()}
               </Text>
-            )}
+              <Ionicons name="location" size={12} color="#E95B0B" />
+            </View>
           </View>
         </TouchableOpacity>
 
@@ -1037,7 +1073,9 @@ export default function DualDashboard() {
       {activeTab === 'customer' && (
         <TouchableWithoutFeedback onPress={() => setShowSuggestions(false)}>
           <View style={styles.searchSection}>
-            <View style={styles.searchContainer}>
+            <Animated.View style={[styles.searchContainer, {
+              borderColor: searchBorderAnim.interpolate({ inputRange: [0, 1], outputRange: ['#E5E7EB', '#FF8A00'] }),
+            }]}>
               <Ionicons name="search-outline" size={20} color="#9E9E9E" style={{ marginRight: 12 }} />
               <TextInput
                 style={styles.searchInput}
@@ -1082,7 +1120,7 @@ export default function DualDashboard() {
                   </Animated.Text>
                 </View>
               )}
-            </View>
+            </Animated.View>
             {showSuggestions && suggestions.length > 0 && (
               <View style={styles.suggestionBox}>
                 {suggestions.map((item, index) => (
@@ -1155,7 +1193,7 @@ export default function DualDashboard() {
 
           {/* Merchant Shop Details Card (Merchant Tab Only) */}
         {activeTab === 'merchant' && (
-          <MerchantProfileHeader name={merchantDetails?.businessName || merchantShopName || 'My Shop'} category={merchantDetails?.businessCategory || 'Retail Store'} years={merchantDetails?.fromYears} onPress={() => router.push({ pathname: '/account', params: { from: 'dual-merchant' } })} />
+          <MerchantProfileHeader name={merchantDetails?.businessName || merchantShopName || 'My Shop'} category={merchantDetails?.businessCategory || 'Retail Store'} years={merchantDetails?.fromYears} merchantStyle onPress={() => router.push({ pathname: '/account', params: { from: 'dual-merchant' } })} />
         )}
         {/* Quick Stats — merchant tab keeps INtown Business on top; customer savings + rewards moved above the footer */}
         {activeTab === 'merchant' && (
@@ -1236,9 +1274,14 @@ export default function DualDashboard() {
         )}
         {/* Popular Categories (Customer Only) */}
         {activeTab === 'customer' && (
-          <View style={styles.dashboardSection}>
+          <View style={[styles.dashboardSection, styles.featureCategoriesSection]}>
+            <Image
+              source={require('../assets/feature.png')}
+              style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
+              resizeMode="stretch"
+            />
             <View style={[styles.sectionHeader, { marginTop: 0 }]}>
-              <GradientSectionHeading>Feature Categories</GradientSectionHeading>
+              <FeatureCategoriesHeading />
 
               {/* <TouchableOpacity>
                 <Text style={styles.viewAllText}>View All</Text>
@@ -1387,13 +1430,36 @@ export default function DualDashboard() {
         </View> */}
         {/* INtown Privilege Nearby Shops (Customer Only) */}
         {activeTab === 'customer' && nearbyShops.length > 0 && (
-          <View style={styles.dashboardSection}>
+          <View style={[styles.dashboardSection, styles.nearbyShopsSection]}>
+            <Image source={require('../assets/shope.png')} style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]} resizeMode="cover" />
             <View style={[styles.sectionHeader, { marginTop: 0 }]}>
-              <GradientSectionHeading style={styles.sectionTitle}>INtown Privilege Nearby Shops</GradientSectionHeading>
+              <View style={styles.nearbyShopsHeading}>
+                <View style={styles.nearbyShopsCrest}>
+                  <Ionicons name="shield" size={25} color="#B88B3D" />
+                  <Ionicons name="star" size={10} color="#FFF8E8" style={styles.nearbyShopsCrestStar} />
+                </View>
+                <Text accessibilityRole="header" style={styles.nearbyShopsTitle}>INTOWN PRIVILEGE NEARBY SHOPS</Text>
+              </View>
+              <View style={styles.nearbyShopsArrows}>
+                <TouchableOpacity style={styles.nearbyScrollButton} accessibilityRole="button" accessibilityLabel="Scroll nearby shops left" onPress={() => {
+                  nearbyShopsDirectionRef.current = -1;
+                  const offset = Math.max(0, nearbyShopsOffsetRef.current - 374);
+                  nearbyShopsOffsetRef.current = offset;
+                  nearbyShopsListRef.current?.scrollToOffset({ offset, animated: true });
+                }}><Ionicons name="chevron-back" size={20} color="#FFF8EA" /></TouchableOpacity>
+                <TouchableOpacity style={styles.nearbyScrollButton} accessibilityRole="button" accessibilityLabel="Scroll nearby shops right" onPress={() => {
+                  nearbyShopsDirectionRef.current = 1;
+                  const offset = Math.min(nearbyShopsMaxOffsetRef.current, nearbyShopsOffsetRef.current + 374);
+                  nearbyShopsOffsetRef.current = offset;
+                  nearbyShopsListRef.current?.scrollToOffset({ offset, animated: true });
+                }}><Ionicons name="chevron-forward" size={20} color="#FFF8EA" /></TouchableOpacity>
+              </View>
             </View>
 
             <FlatList
+              ref={nearbyShopsListRef}
               horizontal
+              onLayout={event => { nearbyShopsViewportWidthRef.current = event.nativeEvent.layout.width; }}
               data={orderedNearbyShops}
               keyExtractor={(shop, index) => 'merchant-' + shop.id + '-' + index}
               showsHorizontalScrollIndicator={false}
@@ -1401,9 +1467,13 @@ export default function DualDashboard() {
               initialNumToRender={4}
               maxToRenderPerBatch={4}
               windowSize={5}
+              onScroll={event => { nearbyShopsOffsetRef.current = event.nativeEvent.contentOffset.x; }}
+              scrollEventThrottle={32}
+              onContentSizeChange={width => { nearbyShopsMaxOffsetRef.current = Math.max(0, width - nearbyShopsViewportWidthRef.current); }}
               renderItem={({ item: shop, index }) => (
                 <NearbyMerchantCard
                   shop={shop}
+                  memberStyle
                   testID={'nearby-merchant-' + shop.id + '-' + index}
                   onPress={async (selected) => {
                     if (hasSpecialOffer(selected)) trackOfferEvent(selected.id, 'TAP', 'shop_list');
@@ -1619,7 +1689,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: 8,
     paddingBottom: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
+    minHeight: 72,
+    overflow: 'hidden',
   },
   rightContainer: {
     display: 'flex',
@@ -1643,11 +1715,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   locationText: {
-    fontSize: 16,
-    lineHeight: 22,
+    fontSize: 10,
+    lineHeight: 14,
     fontWeight: '600',
-    color: '#0F172A',
-    flexShrink: 0,
+    color: '#5C4A3E',
+    flexShrink: 1,
   },
   locationCityText: {
     fontSize: 11,
@@ -1657,10 +1729,11 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   welcomeText: {
-    fontSize: 10,
-    lineHeight: 14,
-    fontWeight: '600',
-    color: '#64748B',
+    fontSize: 18,
+    lineHeight: 21,
+    fontWeight: '900',
+    color: '#E95B0B',
+    letterSpacing: -0.4,
   },
   profileButton: {
     flexDirection: 'row',
@@ -1709,6 +1782,7 @@ const styles = StyleSheet.create({
     borderRadius: 30,
     paddingHorizontal: 18,
     height: 52,
+    borderWidth: 1.5,
     shadowColor: "#000",
     shadowOpacity: 0.08,
     shadowRadius: 6,
@@ -2004,27 +2078,29 @@ const styles = StyleSheet.create({
     paddingRight: 12,
   },
   categoryColumn: {
-    width: 100,
+    width: 132,
     marginRight: 12,
     gap: 12,
   },
   categoryCard: {
-    width: 100,
+    width: 132,
     marginBottom: 0,
     alignItems: 'center',
   },
   categoryImageContainer: {
-    width: 100,
-    height: 100,
-    borderRadius: 12,
+    width: 108,
+    height: 108,
+    borderRadius: 54,
     overflow: 'hidden',
-    backgroundColor: '#f0f0f0',
+    backgroundColor: '#FFFDF8',
     position: 'relative',
+    borderWidth: 3,
+    borderColor: '#D7AA54',
     shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowOffset: { width: 0, height: 4 },
-    shadowRadius: 8,
-    elevation: 5,
+    shadowOpacity: 0.18,
+    shadowOffset: { width: 0, height: 3 },
+    shadowRadius: 5,
+    elevation: 3,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2041,13 +2117,24 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.4)',
   },
   categoryName: {
-    color: '#1A1A1A',
+    color: '#3D2918',
     textAlign: 'center',
     fontWeight: '600',
-    fontSize: 11,
+    fontSize: 13,
+    lineHeight: 17,
     marginTop: 6,
-    width: 100,
-    height: 28,
+    width: 128,
+    height: 34,
+  },
+  featureCategoriesSection: {
+    marginHorizontal: 12,
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 4,
+    borderRadius: 24,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#E8C88B',
   },
   noCategoriesText: {
     fontSize: 14,
@@ -2159,8 +2246,32 @@ const styles = StyleSheet.create({
     marginTop: 6,
     textAlign: 'center',
   },
+  nearbyScrollButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#E87524',
+    borderWidth: 1.5,
+    borderColor: '#C65C16',
+  },
+  nearbyShopsHeading: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  nearbyShopsCrest: { width: 30, height: 32, alignItems: 'center', justifyContent: 'center' },
+  nearbyShopsCrestStar: { position: 'absolute', top: 10 },
+  nearbyShopsTitle: { color: '#4A321D', fontFamily: 'serif', fontSize: 17, fontWeight: '800', letterSpacing: 0.15 },
+  nearbyShopsArrows: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   nearbyShopsSection: {
-    padding: 16,
+    marginHorizontal: 12,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 4,
+    borderWidth: 1,
+    borderColor: '#EABF65',
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#D9570D',
   },
   nearbyCarouselContent: {
     paddingRight: 12,
@@ -2389,6 +2500,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     borderWidth: 2,
     borderColor: "#FF8A00",
+    backgroundColor: "#FFFFFF",
     justifyContent: "center",
     alignItems: "center"
   },

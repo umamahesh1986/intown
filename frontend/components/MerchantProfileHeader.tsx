@@ -278,7 +278,7 @@ export function MerchantProfileHeader({
   if (merchantStyle) {
     const shopCardHeight = Math.max(
       width < 600 ? 220 : 300,
-      (width - 32) / 2.16,
+      (width - 32) / 3.5,
     );
 
     return (
@@ -726,7 +726,7 @@ const s = StyleSheet.create({
   },
 
   merchantCard: {
-    marginHorizontal: 16,
+    marginHorizontal: 0,
     marginTop: 0,
     backgroundColor: '#FFF9F1',
     borderRadius: 24,
