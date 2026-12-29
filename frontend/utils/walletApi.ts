@@ -8,8 +8,12 @@ const phoneKey = (phone: string) => phone.replace(/\D/g, '').slice(-10);
 export async function clearWalletSession() { await AsyncStorage.removeItem(SESSION_KEY); }
 export async function authenticateWallet(mobileNumber: string, otpCode: string) {
   await clearWalletSession();
-  const walletMobileNumber = phoneKey(mobileNumber);
-  if (walletMobileNumber.length !== 10) throw new Error('A valid mobile number is required for wallet verification.');
+  const nationalNumber = phoneKey(mobileNumber);
+  if (nationalNumber.length !== 10) throw new Error('A valid mobile number is required for wallet verification.');
+  // The shared OTP sender submits Indian numbers as 91 + the 10 digit number.
+  // Keep the same value here so the wallet verifier looks up the OTP under
+  // the exact mobileNumber key used when it was sent.
+  const walletMobileNumber = `91${nationalNumber}`;
   const response = await fetch(`${INTOWN_API_BASE}/wallet/auth/verify-otp`, {
     method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify({ mobileNumber: walletMobileNumber, otpCode, deviceLabel: 'INtown app' }),
