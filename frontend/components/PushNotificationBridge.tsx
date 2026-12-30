@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'expo-router';
+import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNotificationStore } from '../store/notificationStore';
@@ -11,6 +12,7 @@ import {
   PushData,
 } from '../utils/pushNotifications';
 import { playNotificationFeedback } from '../utils/notificationFeedback';
+import { FCM_TOKEN_KEY, registerFcmToken, sendFcmTokenToBackend } from '../utils/fcmRegistration';
 
 const AUTH_FREE_PATHS = ['/', '/index', '/login', '/otp', '/promo-carousel', '/location'];
 
@@ -30,10 +32,26 @@ export default function PushNotificationBridge() {
       ]);
       const key = `${merchantId ?? ''}|${customerId ?? ''}`;
       if (key === '|' || key === registeredForRef.current) return;
-      const token = await registerForPushNotifications({ merchantId, customerId });
+      const ids = { merchantId, customerId };
+      const token = await registerForPushNotifications(ids);
+      await registerFcmToken(ids);
       if (token && await isPushRegistered()) registeredForRef.current = key;
     })();
   }, [pathname]);
+
+  // Keep the backend registration in sync if FCM rotates the token.
+  useEffect(() => {
+    if (!isNativePush || Constants.executionEnvironment === 'storeClient') return;
+    const { getMessaging, onTokenRefresh } = require('@react-native-firebase/messaging');
+    return onTokenRefresh(getMessaging(), async (token: string) => {
+      await AsyncStorage.setItem(FCM_TOKEN_KEY, token);
+      const [merchantId, customerId] = await Promise.all([
+        AsyncStorage.getItem('merchant_id'),
+        AsyncStorage.getItem('customer_id'),
+      ]);
+      await sendFcmTokenToBackend(token, { merchantId, customerId });
+    });
+  }, []);
 
   useEffect(() => {
     if (!isNativePush) return;
