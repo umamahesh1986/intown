@@ -19,6 +19,7 @@ import {
   Platform,
   KeyboardAvoidingView,
   Keyboard,
+  useWindowDimensions,
 } from 'react-native';
 import {
   CATEGORY_IMAGE_LIST,
@@ -195,6 +196,10 @@ const formatTransactionDate = (value: string) => {
 };
 
 export default function MemberDashboard() {
+  const { width: viewportWidth } = useWindowDimensions();
+  const isMobileLayout = viewportWidth < 600;
+  const [categoryBackgroundFrame, setCategoryBackgroundFrame] = useState({ width: 0, height: 0 });
+  const [headerBackgroundFrame, setHeaderBackgroundFrame] = useState({ width: 0, height: 0 });
   const [customerProfile, setCustomerProfile] = useState<any>(null);
   const [profileLoading, setProfileLoading] = useState(false);
 
@@ -318,7 +323,7 @@ export default function MemberDashboard() {
   const nearbyShopsOffsetRef = useRef(0);
   const nearbyShopsMaxOffsetRef = useRef(0);
   const nearbyShopsViewportWidthRef = useRef(Dimensions.get('window').width);
-  const nearbyShopsDirectionRef = useRef(1);
+  const nearbyManualScrollUntilRef = useRef(0);
   const CARD_WIDTH = 172;
 
 
@@ -329,8 +334,10 @@ export default function MemberDashboard() {
   const carouselRef = useRef<ScrollView | null>(null);
   const categoriesScrollRef = useRef<ScrollView | null>(null);
   const categoryCardEntries = useRef(new Map<string, { floatY: Animated.Value; pressScale: Animated.Value; entrance: Animated.Value }>()).current;
-  const CATEGORY_CARD_WIDTH = 132;
-  const CATEGORY_CARD_GAP = 12;
+  // Mobile uses a compact 3 by 2 page. Other screen sizes keep the existing layout.
+  const CATEGORY_PAGE_WIDTH = viewportWidth - 48;
+  const CATEGORY_CARD_WIDTH = Math.floor((CATEGORY_PAGE_WIDTH - 12) / 3);
+  const CATEGORY_CARD_GAP = 3;
   const getCategoryCardEntry = (id: string | number) => {
     const key = String(id);
     if (!categoryCardEntries.has(key)) categoryCardEntries.set(key, { floatY: new Animated.Value(0), pressScale: new Animated.Value(1), entrance: new Animated.Value(0) });
@@ -372,22 +379,20 @@ export default function MemberDashboard() {
 
   useEffect(() => {
     if (nearbyShops.length < 2) return;
+    const cardWidth = Math.min(360, Math.max(280, viewportWidth * 0.31));
+    const step = cardWidth + 14;
     const timer = setInterval(() => {
+      if (Date.now() < nearbyManualScrollUntilRef.current) return;
       const maxOffset = nearbyShopsMaxOffsetRef.current;
       if (maxOffset <= 0) return;
-      let nextOffset = nearbyShopsOffsetRef.current + nearbyShopsDirectionRef.current * 1.5;
-      if (nextOffset >= maxOffset) {
-        nextOffset = maxOffset;
-        nearbyShopsDirectionRef.current = -1;
-      } else if (nextOffset <= 0) {
-        nextOffset = 0;
-        nearbyShopsDirectionRef.current = 1;
-      }
+      const currentOffset = nearbyShopsOffsetRef.current;
+      const nextOffset = currentOffset + step >= maxOffset - 12 ? 0 : currentOffset + step;
       nearbyShopsOffsetRef.current = nextOffset;
-      nearbyShopsListRef.current?.scrollToOffset({ offset: nextOffset, animated: false });
-    }, 32);
+      nearbyShopsListRef.current?.scrollToOffset({ offset: nextOffset, animated: true });
+    }, 4500);
     return () => clearInterval(timer);
-  }, [nearbyShops.length]);
+  }, [nearbyShops.length, viewportWidth]);
+
   useEffect(() => () => { nearbyRequestId.current += 1; }, []);
   // ================================
 
@@ -438,6 +443,10 @@ export default function MemberDashboard() {
   const categoryColumns = [];
   for (let i = 0; i < categories.length; i += 2) {
     categoryColumns.push(categories.slice(i, i + 2));
+  }
+  const categoryPages = [];
+  for (let i = 0; i < categories.length; i += 6) {
+    categoryPages.push(categories.slice(i, i + 6));
   }
 
   useEffect(() => {
@@ -923,11 +932,27 @@ export default function MemberDashboard() {
 
 
           {/* HEADER */}
-          <View style={styles.header}>
+          <View
+            style={styles.header}
+            onLayout={({ nativeEvent }) => {
+              const { width: frameWidth, height: frameHeight } = nativeEvent.layout;
+              setHeaderBackgroundFrame((current) =>
+                current.width === frameWidth && current.height === frameHeight
+                  ? current
+                  : { width: frameWidth, height: frameHeight },
+              );
+            }}
+          >
             <Image
               source={require('../assets/topright.png')}
-              style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
-              resizeMode="cover"
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: headerBackgroundFrame.width,
+                height: headerBackgroundFrame.height,
+              }}
+              resizeMode={isMobileLayout ? 'stretch' : 'cover'}
             />
           
             {/* LOCATION */}
@@ -940,14 +965,16 @@ export default function MemberDashboard() {
               </View>
 
               <View style={styles.locationCopy}>
-                <Text style={styles.locationLabel}>INtown</Text>
+                <View style={styles.locationLabelRow}>
+                  <Text style={styles.locationLabel}>INtown</Text>
+                  <Ionicons name="location" size={18} color="#E95B0B" />
+                </View>
                 <View style={styles.locationNameRow}>
                   <Text style={styles.locationName} numberOfLines={1}>
                     {location?.city && !isPlusCode(location.city) && location.city !== getLocationDisplayText()
                       ? `${getLocationDisplayText()}, ${location.city}`
                       : getLocationDisplayText()}
                   </Text>
-                  <Ionicons name="location" size={12} color="#E95B0B" />
                 </View>
               </View>
             </TouchableOpacity>
@@ -1140,10 +1167,29 @@ export default function MemberDashboard() {
   </Text>
 </View> */}
           {/* CATEGORIES */}
-          <View style={[styles.dashboardSection, styles.categorySection]}>
+          <View style={[
+            styles.dashboardSection,
+            styles.categorySection,
+            isMobileLayout && styles.mobileCategorySection,
+          ]}
+            onLayout={({ nativeEvent }) => {
+              const { width: frameWidth, height: frameHeight } = nativeEvent.layout;
+              setCategoryBackgroundFrame((current) =>
+                current.width === frameWidth && current.height === frameHeight
+                  ? current
+                  : { width: frameWidth, height: frameHeight },
+              );
+            }}
+          >
             <Image
               source={require('../assets/feature.png')}
-              style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: categoryBackgroundFrame.width,
+                height: categoryBackgroundFrame.height,
+              }}
               resizeMode="stretch"
             />
 
@@ -1182,13 +1228,55 @@ export default function MemberDashboard() {
               ref={categoriesScrollRef}
               horizontal
               showsHorizontalScrollIndicator={false}
-              snapToInterval={CATEGORY_CARD_WIDTH + CATEGORY_CARD_GAP}
+              snapToInterval={isMobileLayout ? CATEGORY_PAGE_WIDTH : undefined}
               decelerationRate="fast"
               style={{ flexGrow: 0, flexShrink: 0 }}
-              contentContainerStyle={styles.categoriesCarouselContent}
+              contentContainerStyle={[
+                styles.categoriesCarouselContent,
+                isMobileLayout && styles.mobileCategoriesCarouselContent,
+              ]}
               onScrollBeginDrag={stopCategoriesAutoScroll}
             >
-              {categoryColumns.map((column, columnIndex) => (
+              {isMobileLayout ? categoryPages.map((page, pageIndex) => (
+                <View key={`page-${pageIndex}`} style={[styles.categoryPage, { width: CATEGORY_PAGE_WIDTH }]}>
+                  {[page.slice(0, 3), page.slice(3, 6)].map((row, rowIndex) => (
+                    <View key={`row-${rowIndex}`} style={styles.categoryRow}>
+                      {row.map((category, columnIndex) => {
+                        const index = pageIndex * 6 + rowIndex * 3 + columnIndex;
+                        const cardEntry = getCategoryCardEntry(category.id);
+                        return (
+                          <Animated.View
+                            key={category.id}
+                            style={{
+                              opacity: cardEntry.entrance,
+                              transform: [
+                                { translateY: cardEntry.entrance.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) },
+                                { translateY: cardEntry.floatY },
+                                { scale: cardEntry.pressScale },
+                              ],
+                            }}
+                          >
+                            <Pressable
+                              style={[styles.categoryCard, styles.mobileCategoryCard, { width: CATEGORY_CARD_WIDTH, marginRight: CATEGORY_CARD_GAP }]}
+                              onPress={() => handleCategoryClick(category)}
+                              onPressIn={() => animateCategoryInteraction(cardEntry, true)}
+                              onPressOut={() => animateCategoryInteraction(cardEntry, false)}
+                              onHoverIn={() => animateCategoryInteraction(cardEntry, true)}
+                              onHoverOut={() => animateCategoryInteraction(cardEntry, false)}
+                              accessibilityRole="button"
+                            >
+                              <View style={[styles.categoryImageContainer, styles.mobileCategoryImageContainer]}>
+                                <Image source={getCategoryImage(category, index)} style={styles.categoryImage} resizeMode="contain" />
+                              </View>
+                              <Text style={[styles.categoryName, styles.mobileCategoryName]} numberOfLines={2}>{category.name}</Text>
+                            </Pressable>
+                          </Animated.View>
+                        );
+                      })}
+                    </View>
+                  ))}
+                </View>
+              )) : categoryColumns.map((column, columnIndex) => (
                 <View key={`col-${columnIndex}`} style={styles.categoryColumn}>
                   {column.map((category, rowIndex) => {
                     const index = columnIndex * 2 + rowIndex;
@@ -1289,7 +1377,6 @@ export default function MemberDashboard() {
                     style={styles.nearbyScrollButton}
                     onPress={() => {
                       const offset = Math.max(0, nearbyShopsOffsetRef.current - 374);
-                      nearbyShopsDirectionRef.current = -1;
                       nearbyShopsOffsetRef.current = offset;
                       nearbyShopsListRef.current?.scrollToOffset({ offset, animated: true });
                     }}
@@ -1302,7 +1389,6 @@ export default function MemberDashboard() {
                     style={styles.nearbyScrollButton}
                     onPress={() => {
                       const offset = Math.min(nearbyShopsMaxOffsetRef.current, nearbyShopsOffsetRef.current + 374);
-                      nearbyShopsDirectionRef.current = 1;
                       nearbyShopsOffsetRef.current = offset;
                       nearbyShopsListRef.current?.scrollToOffset({ offset, animated: true });
                     }}
@@ -1315,6 +1401,18 @@ export default function MemberDashboard() {
               <FlatList
                 ref={nearbyShopsListRef}
                 horizontal
+                nestedScrollEnabled
+                directionalLockEnabled
+                scrollEnabled
+                onScrollBeginDrag={() => {
+                  nearbyManualScrollUntilRef.current = Date.now() + 5000;
+                }}
+                onScrollEndDrag={() => {
+                  nearbyManualScrollUntilRef.current = Date.now() + 5000;
+                }}
+                onMomentumScrollBegin={() => {
+                  nearbyManualScrollUntilRef.current = Date.now() + 5000;
+                }}
                 onLayout={(event) => {
                   nearbyShopsViewportWidthRef.current = event.nativeEvent.layout.width;
                 }}
@@ -1705,6 +1803,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#D9570D',
   },
   categorySection: {
+    position: 'relative',
     marginHorizontal: 12,
     paddingHorizontal: 12,
     paddingTop: 12,
@@ -1715,12 +1814,16 @@ const styles = StyleSheet.create({
     borderColor: '#FFE5D0',
     backgroundColor: '#FFFAF5',
   },
+  mobileCategorySection: {
+    paddingBottom: 0,
+  },
   container: { 
     flex: 1, 
     backgroundColor: '#FFFCF8',
   },
 
   header: {
+    position: 'relative',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -1907,6 +2010,17 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
     paddingRight: 12,
   },
+  mobileCategoriesCarouselContent: {
+    paddingBottom: 0,
+    paddingRight: 0,
+  },
+  categoryPage: {
+    paddingRight: 0,
+  },
+  categoryRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-start',
+  },
   categoryColumn: {
     width: 132,
     marginRight: 12,
@@ -1957,6 +2071,20 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginTop: 6,
     width: 128,
+  },
+  mobileCategoryCard: {
+    height: 112,
+  },
+  mobileCategoryImageContainer: {
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+  },
+  mobileCategoryName: {
+    width: '100%',
+    fontSize: 12,
+    lineHeight: 15,
+    marginTop: 5,
     height: 34,
   },
 
@@ -2762,6 +2890,11 @@ const styles = StyleSheet.create({
     color: '#E95B0B',
     fontWeight: '900',
     letterSpacing: -0.4,
+  },
+  locationLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
   },
   locationNameRow: {
     flexDirection: 'row',
