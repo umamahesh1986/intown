@@ -17,16 +17,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { useAuthStore } from "../store/authStore";
 import { searchUserByPhone, determineUserRole, sendOtpApi, verifyOtpApi } from "../utils/api";
-
-// SMS auto-read (Android only)
-let OtpVerify: any = null;
-if (Platform.OS === 'android') {
-  try {
-    OtpVerify = require('react-native-otp-verify');
-  } catch (e) {
-    console.log('[OTP] react-native-otp-verify not available');
-  }
-}
+import { clearPendingOtp, startOtpAutofill, stopOtpAutofill, subscribeToOtpAutofill } from "../utils/otpAutofill";
 
 /* ===============================
    CONFIG
@@ -74,26 +65,11 @@ export default function OTPScreen() {
   const [timer, setTimer] = useState(RESEND_SECONDS);
   const [canResend, setCanResend] = useState(false);
 
-  const inputRefs = useRef<(TextInput | null)[]>([]);
+  const inputRef = useRef<TextInput | null>(null);
   const shakeAnim = useRef(new Animated.Value(0)).current;
   const hasProcessedAuth = useRef(false);
   const isMountedRef = useRef(true);
   const verifyWithCodeRef = useRef<(code: string) => void>(() => {});
-  const smsListenerActive = useRef(false);
-  const appHashRef = useRef<string | null>(null);
-
-  // Robust OTP extractor — prefers OTP-keyword patterns, falls back to last 4-digit group
-  const extractOtpFromMessage = (message: string): string | null => {
-    if (!message || typeof message !== 'string') return null;
-    // Pattern 1: explicit OTP keywords
-    const keywordRegex = /(?:OTP|code|verification|verify|is|:)\D{0,10}(\d{4})\b/i;
-    const m1 = message.match(keywordRegex);
-    if (m1 && m1[1]) return m1[1];
-    // Pattern 2: first standalone 4-digit number that is NOT part of a longer number
-    const m2 = message.match(/(?<!\d)(\d{4})(?!\d)/);
-    if (m2 && m2[1]) return m2[1];
-    return null;
-  };
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -103,71 +79,23 @@ export default function OTPScreen() {
   }, []);
 
   /* ===============================
-     SMS AUTO-READ (Android only)
+     SMS AUTO-FILL
   ================================ */
-  const stopOtpListener = () => {
-    if (!OtpVerify) return;
-    try {
-      if (OtpVerify.removeListener) OtpVerify.removeListener();
-    } catch (e) {
-      console.warn('[OTP] removeListener error:', e);
-    }
-    smsListenerActive.current = false;
-  };
-
-  const startOtpListener = async () => {
-    if (Platform.OS !== 'android' || !OtpVerify) return;
-    if (smsListenerActive.current) return; // already listening
-
-    try {
-      // App hash — give this to backend so they can append it to OTP SMS template
-      const hash = await OtpVerify.getHash();
-      appHashRef.current = Array.isArray(hash) ? hash[0] : (typeof hash === 'string' ? hash : null);
-      console.log('[OTP][SMS Retriever] App hash (give to backend SMS template):', appHashRef.current);
-
-      OtpVerify.startOtpListener((message: string) => {
-        if (!message) return;
-        console.log('[OTP][SMS Retriever] Message received:', message);
-
-        // SMS Retriever sends "Timeout Error." after ~5 mins of no SMS
-        if (typeof message === 'string' && message.toLowerCase().includes('timeout')) {
-          console.log('[OTP][SMS Retriever] Listener timed out');
-          smsListenerActive.current = false;
-          return;
-        }
-
-        const receivedOtp = extractOtpFromMessage(message);
-        if (!receivedOtp) {
-          console.warn('[OTP][SMS Retriever] No 4-digit OTP found in message');
-          return;
-        }
-
-        console.log('[OTP][SMS Retriever] Auto-detected OTP:', receivedOtp);
-
-        // Auto-fill OTP boxes
-        setOtp(receivedOtp.split(''));
-
-        // Auto-submit (always call latest verifyWithCode via ref)
-        setTimeout(() => {
-          if (!hasProcessedAuth.current && isMountedRef.current) {
-            verifyWithCodeRef.current(receivedOtp);
-          }
-        }, 400);
-      });
-
-      smsListenerActive.current = true;
-    } catch (e) {
-      console.warn('[OTP][SMS Retriever] Setup failed:', e);
-      smsListenerActive.current = false;
-    }
-  };
-
   useEffect(() => {
-    startOtpListener();
+    const unsubscribe = subscribeToOtpAutofill((code) => {
+      if (!isMountedRef.current) return;
+      setOtp(code.split(''));
+      clearPendingOtp();
+      setTimeout(() => {
+        if (!hasProcessedAuth.current && isMountedRef.current) {
+          verifyWithCodeRef.current(code);
+        }
+      }, 400);
+    });
+    startOtpAutofill();
     return () => {
-      stopOtpListener();
+      unsubscribe();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   /* ===============================
@@ -298,14 +226,13 @@ export default function OTPScreen() {
     setStatusMessage("Resending OTP...");
 
     try {
+      clearPendingOtp();
+      stopOtpAutofill();
+      await startOtpAutofill();
       const mobileNumber = toApiPhone(phone || "");
       await sendOtpApi(mobileNumber);
       setOtpSent(true);
       setStatusMessage("");
-
-      // Restart SMS Retriever listener for the fresh OTP
-      stopOtpListener();
-      await startOtpListener();
     } catch (err: any) {
       setStatusMessage("");
       Alert.alert("Error", err.message || "Failed to resend OTP. Please try again.");
@@ -376,58 +303,15 @@ export default function OTPScreen() {
   /* ===============================
      OTP INPUT HANDLERS
   ================================ */
-  const handleOtpChange = (value: string, index: number) => {
+  const handleOtpChange = (value: string) => {
     setErrorMessage("");
-
-    // Handle paste of multiple digits
-    if (value.length > 1) {
-      const digits = value.replace(/\D/g, '').slice(0, OTP_LENGTH).split('');
-      const newOtp = Array(OTP_LENGTH).fill("");
-      digits.forEach((digit, i) => {
-        newOtp[i] = digit;
-      });
-      setOtp(newOtp);
-
-      if (digits.length >= OTP_LENGTH) {
-        inputRefs.current[OTP_LENGTH - 1]?.focus();
-        // Auto-submit when all digits pasted — pass code directly
-        const code = digits.join("");
-        setTimeout(() => verifyWithCode(code), 300);
-      } else {
-        inputRefs.current[digits.length]?.focus();
-      }
-      return;
-    }
-
-    if (!/^\d?$/.test(value)) return;
-
-    const newOtp = [...otp];
-    newOtp[index] = value;
+    const digits = value.replace(/\D/g, '').slice(0, OTP_LENGTH);
+    const newOtp = Array.from({ length: OTP_LENGTH }, (_, index) => digits[index] ?? '');
     setOtp(newOtp);
-
-    if (value && index < OTP_LENGTH - 1) {
-      inputRefs.current[index + 1]?.focus();
-    }
-
-    // Auto-submit when last digit entered — pass code directly
-    if (value && index === OTP_LENGTH - 1) {
-      const code = newOtp.join("");
-      if (code.length === OTP_LENGTH) {
-        setTimeout(() => verifyWithCode(code), 300);
-      }
+    if (digits.length === OTP_LENGTH) {
+      setTimeout(() => verifyWithCode(digits), 300);
     }
   };
-
-  const handleKeyPress = (key: string, index: number) => {
-    if (key === "Backspace" && !otp[index] && index > 0) {
-      inputRefs.current[index - 1]?.focus();
-    }
-  };
-
-  const inputWebStyle: any =
-    Platform.OS === 'web'
-      ? { outlineStyle: 'none', outlineWidth: 0, outlineColor: 'transparent' }
-      : null;
 
   /* ===============================
      UI
@@ -473,20 +357,27 @@ export default function OTPScreen() {
         <Animated.View style={{ transform: [{ translateX: shakeAnim }] }}>
           <View style={styles.otpContainer}>
             {otp.map((d, i) => (
-              <TextInput
+              <View
                 key={i}
-                ref={(r) => { inputRefs.current[i] = r; }}
-                style={[styles.otpInput, inputWebStyle, d ? styles.otpInputFilled : null, errorMessage ? styles.otpInputError : null]}
-                keyboardType="number-pad"
-                maxLength={1}
-                value={d}
-                onChangeText={v => handleOtpChange(v, i)}
-                onKeyPress={({ nativeEvent }) => handleKeyPress(nativeEvent.key, i)}
-                autoFocus={i === 0}
-                textContentType="oneTimeCode"
-                autoComplete={i === 0 ? "sms-otp" : "off"}
-              />
+                style={[styles.otpInput, d ? styles.otpInputFilled : null, errorMessage ? styles.otpInputError : null]}
+              >
+                <Text style={styles.otpDigit}>{d}</Text>
+              </View>
             ))}
+            <TextInput
+              ref={inputRef}
+              style={styles.otpAutofillInput}
+              value={otp.join('')}
+              onChangeText={handleOtpChange}
+              keyboardType="number-pad"
+              maxLength={OTP_LENGTH}
+              autoFocus
+              importantForAutofill="yes"
+              textContentType={Platform.OS === 'ios' ? 'oneTimeCode' : 'none'}
+              autoComplete={Platform.OS === 'android' ? 'sms-otp' : 'one-time-code'}
+              accessibilityLabel="4-digit verification code"
+              caretHidden
+            />
           </View>
         </Animated.View>
 
@@ -577,6 +468,7 @@ const styles = StyleSheet.create({
   otpContainer: {
     flexDirection: "row",
     justifyContent: "center",
+    position: 'relative',
     marginTop: 24,
     marginBottom: 16,
   },
@@ -592,6 +484,20 @@ const styles = StyleSheet.create({
     marginHorizontal: 8,
     color: "#000",
     backgroundColor: "#FAFAFA",
+  },
+  otpDigit: {
+    color: '#000',
+    fontSize: 28,
+    fontWeight: 'bold',
+    textAlign: 'center',
+    lineHeight: 68,
+  },
+  otpAutofillInput: {
+    ...StyleSheet.absoluteFillObject,
+    opacity: 0.02,
+    color: 'transparent',
+    backgroundColor: 'transparent',
+    zIndex: 2,
   },
   otpInputFilled: {
     borderColor: "#FF8A00",

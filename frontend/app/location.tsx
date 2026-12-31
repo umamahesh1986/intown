@@ -1,27 +1,23 @@
-import { View, Text, StyleSheet, TouchableOpacity, Alert, Platform } from 'react-native';
-import { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
+import { useState } from 'react';
 import { useRouter } from 'expo-router';
-import * as Location from 'expo-location';
 import { useLocationStore } from '../store/locationStore';
+import { getUserLocationWithDetails, requestLocationPermission as requestDeviceLocationPermission } from '../utils/location';
 import { Ionicons } from '@expo/vector-icons';
 
 export default function LocationScreen() {
   const router = useRouter();
-  const { setLocation, setPermission } = useLocationStore();
+  const { setPermission } = useLocationStore();
   const [isLoading, setIsLoading] = useState(false);
 
   const requestLocationPermission = async () => {
     setIsLoading(true);
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      
-      if (status === 'granted') {
-        const location = await Location.getCurrentPositionAsync({});
-        setLocation({
-          latitude: location.coords.latitude,
-          longitude: location.coords.longitude,
-        });
-        setPermission(true);
+      const granted = await requestDeviceLocationPermission();
+
+      if (granted) {
+        const location = await getUserLocationWithDetails();
+        if (!location) throw new Error('Could not get current location');
         router.replace('/login');
       } else {
         setPermission(false);

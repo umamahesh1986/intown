@@ -16,6 +16,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Video, ResizeMode } from 'expo-av';
 import { sendOtpApi } from '../utils/api';
+import { startOtpAutofill } from '../utils/otpAutofill';
 
 const CARD_WIDTH = 520;
 const RADIUS = 12;
@@ -75,6 +76,8 @@ export default function LoginScreen() {
     setIsLoading(true);
     try {
       const mobileNumber = `91${phone.replace(/\D/g, '').slice(-10)}`;
+      // Arm SMS Retriever before the backend sends the message.
+      await startOtpAutofill();
       await sendOtpApi(mobileNumber);
       router.push(`/otp?phone=${phone}`);
     } catch (err: any) {

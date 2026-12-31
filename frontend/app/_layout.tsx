@@ -13,10 +13,10 @@ if (typeof (globalThis as any).DOMException === 'undefined') {
 
 import { Stack, usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { View, Text, TextInput, Platform } from 'react-native';
+import { AppState, View, Text, TextInput, Platform } from 'react-native';
 import { useAuthStore } from '../store/authStore';
 import { useLocationStore } from '../store/locationStore';
-import { getUserLocationWithDetails } from '../utils/location';
+import { checkLocationPermission, getUserLocationWithDetails } from '../utils/location';
 import CommonBottomTabs from '../components/CommonBottomTabs';
 import ForceUpdateModal from '../components/ForceUpdateModal';
 import OrderNotificationPoller from '../components/OrderNotificationPoller';
@@ -121,6 +121,27 @@ export default function RootLayout() {
     } catch (error) {
       console.error('Error setting default fonts:', error);
     }
+  }, []);
+
+  // Refresh cached GPS/address whenever the app returns to the foreground.
+  // This keeps nearby results in sync after the user has moved while the app
+  // was backgrounded, without prompting again if location access is disabled.
+  useEffect(() => {
+    let wasActive = AppState.currentState === 'active';
+    const subscription = AppState.addEventListener('change', async (nextState) => {
+      const becameActive = nextState === 'active' && !wasActive;
+      wasActive = nextState === 'active';
+      if (!becameActive) return;
+
+      try {
+        if (await checkLocationPermission()) {
+          await getUserLocationWithDetails();
+        }
+      } catch (error) {
+        console.warn('[RootLayout] foreground location refresh failed:', error);
+      }
+    });
+    return () => subscription.remove();
   }, []);
 
   // Update last dashboard when on a dashboard page
