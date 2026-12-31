@@ -45,7 +45,6 @@ import { DealsStrip } from '../components/DealsStrip';
 import { SavingsStatCards } from '../components/SavingsStatCards';
 import { CustomerWalletCard } from '../components/CustomerWalletCard';
 import { GradientSectionHeading } from '../components/GradientSectionHeading';
-import { getSavingsPeriodTotals } from '../utils/savingsTotals';
 import { INCoinsWalletCard } from '../components/incoins/INCoinsWalletCard';
 import { getWalletDetails } from '../utils/walletApi';
 import { MerchantPackBanner } from '../components/MerchantPackBanner';
@@ -135,13 +134,6 @@ interface MerchantSale {
   totalDiscountGiven: number;
   totalAmountReceived: number;
   transactionDate: string;
-}
-
-interface CustomerSummary {
-  totalBillAmount: number;
-  totalSavedAmount: number;
-  totalPaidAmount: number;
-  transactionCount: number;
 }
 
 interface MerchantSummary {
@@ -315,11 +307,6 @@ export default function DualDashboard() {
   const [merchantShopName, setMerchantShopName] = useState<string | null>(null);
   const [profileImage, setProfileImage] = useState<string | null>(null);
   const [categories, setCategories] = useState<Category[]>(DUMMY_CATEGORIES);
-  const [customerTotals, setCustomerTotals] = useState<{
-    today: CustomerSummary | null;
-    thisMonth: CustomerSummary | null;
-    thisYear: CustomerSummary | null;
-  }>({ today: null, thisMonth: null, thisYear: null });
   const [merchantTotals, setMerchantTotals] = useState<{
     today: MerchantSummary | null;
     thisMonth: MerchantSummary | null;
@@ -711,7 +698,6 @@ export default function DualDashboard() {
         const data = await res.json();
         if (!active) return;
         const apiTransactions: CustomerTransaction[] = Array.isArray(data?.transactions) ? data.transactions : [];
-        const savings = getSavingsPeriodTotals(apiTransactions);
         setCustomerTransactions(
           apiTransactions.map((item) => ({
             id: String(item.transactionId),
@@ -722,11 +708,6 @@ export default function DualDashboard() {
             status: 'completed',
           }))
         );
-        setCustomerTotals({
-          today: { ...data?.today, totalSavedAmount: savings.today },
-          thisMonth: { ...data?.thisMonth, totalSavedAmount: savings.thisMonth },
-          thisYear: { ...data?.thisYear, totalSavedAmount: savings.thisYear },
-        });
       } catch (error) {
         console.error('Error loading customer transactions:', error);
       } finally {
@@ -839,9 +820,6 @@ export default function DualDashboard() {
   const currentTransactions =
     activeTab === 'customer' ? customerTransactions : merchantTransactions;
 
-  const customerTodaySaved = customerTotals.today?.totalSavedAmount ?? 0;
-  const customerMonthSaved = customerTotals.thisMonth?.totalSavedAmount ?? 0;
-  const customerYearSaved = customerTotals.thisYear?.totalSavedAmount ?? 0;
   const merchantTodaySales = merchantTotals.today?.totalAmountReceived ?? 0;
   const merchantMonthSales = merchantTotals.thisMonth?.totalAmountReceived ?? 0;
   const merchantYearSales = merchantTotals.thisYear?.totalAmountReceived ?? 0;
@@ -1217,7 +1195,7 @@ export default function DualDashboard() {
         </View>
         )}
 
-        {activeTab === 'customer' && <CustomerWalletCard balance={walletBalance} unavailable={walletUnavailable} today={customerTodaySaved} month={customerMonthSaved} year={customerYearSaved} onOpen={() => router.push('/wallet')} testID="dual-dashboard-wallet-link" />}
+        {activeTab === 'customer' && <CustomerWalletCard balance={walletBalance} unavailable={walletUnavailable} onOpen={() => router.push('/wallet')} testID="dual-dashboard-wallet-link" />}
 
         {/* DEALS NEAR YOU (Customer Only) */}
         {activeTab === 'customer' && (

@@ -35,14 +35,6 @@ export default function ProfileMenu() {
 
       <TouchableOpacity
   style={styles.item}
-  onPress={() => router.push("/savings")}
->
-  <Ionicons name="wallet-outline" size={22} color="#FF8A00" />
-  <Text style={styles.text}>My Savings</Text>
-</TouchableOpacity>
-
-      <TouchableOpacity
-  style={styles.item}
   onPress={() => router.push("/account")}
 >
   <Ionicons name="person-outline" size={22} color="#FF8A00" />

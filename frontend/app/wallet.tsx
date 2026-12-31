@@ -116,15 +116,15 @@ const WalletScreen = () => {
       </View>
       <ScrollView contentContainerStyle={styles.container}>
         <LinearGradient colors={['#283044', '#341100', '#9D4300']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.balanceCard}>
-          <View style={styles.cardTop}>
+          {/* <View style={styles.cardTop}>
             <View style={styles.badgeRow}><View style={styles.walletBadge}><Ionicons name="wallet-outline" size={14} color="#ffb690" /><Text style={styles.walletBadgeText}>CASHBACK WALLET</Text></View>{!!walletStatus && <View style={styles.walletBadge}><Text style={styles.walletBadgeText}>{walletStatus === 'ACTIVE' ? 'Active' : walletStatus}</Text></View>}</View>
             <View style={styles.lockBadge}><Ionicons name="lock-closed-outline" size={16} color="#fff" /></View>
-          </View>
+          </View> */}
           <Text style={styles.balanceLabel}>AVAILABLE BALANCE</Text>
           {loading ? <ActivityIndicator color="#fff" style={styles.balanceLoading} /> : <Text style={styles.balance}>{balance === null ? '\u20b9——' : `\u20b9${balance}`}</Text>}
-          <View style={styles.cardBottom}>
+          {/* <View style={styles.cardBottom}>
             <View style={styles.customerBadge}><Text style={styles.customerId}>•  Customer ID: {customerId || '—'}</Text></View><Text style={styles.brand}>INtown Pay</Text>
-          </View>
+          </View> */}
         </LinearGradient>
 
         {heldBalance > 0 && <Text style={styles.heldText}>{'\u20b9'}{heldBalance.toFixed(2)} on hold for a payment in progress</Text>}

@@ -1653,24 +1653,6 @@ export default function Account() {
               </TouchableOpacity>
             </>
           )}
-          <View style={styles.menuDivider} />
-          <TouchableOpacity style={styles.menuItem} onPress={() => router.push('/plans')}>
-            <View style={[styles.menuIconWrap, { backgroundColor: '#E8F5E9' }]}><Ionicons name="diamond-outline" size={20} color="#4CAF50" /></View>
-            <View style={styles.menuTextWrap}>
-              <Text style={styles.menuTitle}>Subscription Privilege</Text>
-              <Text style={styles.menuSubtitle}>Manage or upgrade your Privilege</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color="#CCC" />
-          </TouchableOpacity>
-          <View style={styles.menuDivider} />
-          <TouchableOpacity style={styles.menuItem} onPress={() => router.push('/savings')}>
-            <View style={[styles.menuIconWrap, { backgroundColor: '#F0F4FF' }]}><Ionicons name="wallet-outline" size={20} color="#2196F3" /></View>
-            <View style={styles.menuTextWrap}>
-              <Text style={styles.menuTitle}>My Savings</Text>
-              <Text style={styles.menuSubtitle}>Track your savings breakdown</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color="#CCC" />
-          </TouchableOpacity>
         </View>
         )}
 

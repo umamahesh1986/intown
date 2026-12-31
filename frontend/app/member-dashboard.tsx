@@ -40,7 +40,9 @@ import {
   getCustomerProfile,
   getMerchantImageByShopId,
   enrichShopsWithMerchantDetails,
-  extractImageUrls,  INTOWN_API_BASE,} from '../utils/api';
+  extractImageUrls,
+  INTOWN_API_BASE,
+} from '../utils/api';
 import { setNavShop } from '../utils/navCache';
 import { DealsStrip } from '../components/DealsStrip';
 import { CustomerWalletCard } from '../components/CustomerWalletCard';
@@ -62,7 +64,6 @@ import Footer from '../components/Footer'
 import { CATEGORY_ICON_MAP } from '../utils/categoryIconMap';
 import { FontStylesWithFallback } from '../utils/fonts';
 import { formatDistance } from '../utils/formatDistance';
-import { getSavingsPeriodTotals } from '../utils/savingsTotals';
 import { getWalletDetails } from '../utils/walletApi';
 import { refreshProfileImage as fetchProfileImage, pickPrimaryS3Url, setProfileImage as saveProfileImage } from '../utils/profileImage';
 import CommonBottomTabs from "../components/CommonBottomTabs";
@@ -218,15 +219,6 @@ export default function MemberDashboard() {
   const [transactions, setTransactions] = useState<ApiTransaction[]>([]);
   const [showAllTransactions, setShowAllTransactions] = useState(false);
   const [lifetimeTotals, setLifetimeTotals] = useState<ApiSummary | null>(null);
-  const [periodTotals, setPeriodTotals] = useState<{
-    today: ApiSummary | null;
-    thisMonth: ApiSummary | null;
-    thisYear: ApiSummary | null;
-  }>({
-    today: null,
-    thisMonth: null,
-    thisYear: null,
-  });
   const [isTransactionsLoading, setIsTransactionsLoading] = useState(false);
   const [customerId, setCustomerId] = useState<string | null>(null);
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
@@ -504,19 +496,12 @@ export default function MemberDashboard() {
         }
         const data = await res.json();
         const transactionData = Array.isArray(data?.transactions) ? data.transactions : [];
-        const savingsTotals = getSavingsPeriodTotals(transactionData);
         setTransactions(transactionData);
         setLifetimeTotals(data?.lifetime ?? null);
-        setPeriodTotals({
-          today: { intownSavings: savingsTotals.today },
-          thisMonth: { intownSavings: savingsTotals.thisMonth },
-          thisYear: { intownSavings: savingsTotals.thisYear },
-        });
       } catch (error) {
         console.error('Error loading transactions:', error);
         setTransactions([]);
         setLifetimeTotals(null);
-        setPeriodTotals({ today: null, thisMonth: null, thisYear: null });
       } finally {
         setIsTransactionsLoading(false);
       }
@@ -695,10 +680,6 @@ export default function MemberDashboard() {
 
 
 
-
-  const todaySavedAmount = periodTotals.today?.intownSavings ?? 0;
-  const monthSavedAmount = periodTotals.thisMonth?.intownSavings ?? 0;
-  const yearSavedAmount = periodTotals.thisYear?.intownSavings ?? 0;
 
   const handleLogout = async () => {
     setShowDropdown(false);
@@ -894,7 +875,6 @@ export default function MemberDashboard() {
               </View>
 
               <View style={styles.locationCopy}>
-                <Text style={styles.locationLabel}>YOUR LOCATION</Text>
                 <Text style={styles.locationName} numberOfLines={1}>
                   {getLocationDisplayText()}
                 </Text>
@@ -1026,7 +1006,7 @@ export default function MemberDashboard() {
             </View>
           </TouchableWithoutFeedback>
 
-          <CustomerWalletCard balance={walletBalance} unavailable={walletUnavailable} today={todaySavedAmount} month={monthSavedAmount} year={yearSavedAmount} onOpen={() => router.push('/wallet')} testID="member-dashboard-wallet-link" />
+          <CustomerWalletCard balance={walletBalance} unavailable={walletUnavailable} onOpen={() => router.push('/wallet')} testID="member-dashboard-wallet-link" />
 
           {/* ===== MEMBER CAROUSEL ===== */}
           {/* <View style={styles.carouselWrapper}>

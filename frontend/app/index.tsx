@@ -141,7 +141,7 @@ export default function SplashScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FF8A00',
+    backgroundColor: '#FF6F0B',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
@@ -184,7 +184,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     borderRadius: 8,
     alignItems: 'center',
-    backgroundColor: '#FF8A00',
+    backgroundColor: '#FF6F0B',
   },
   continueButtonText: {
     fontSize: 16,

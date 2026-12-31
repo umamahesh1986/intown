@@ -66,16 +66,16 @@ export default function LoginScreen() {
   const [phoneError, setPhoneError] = useState('');
 
   const handleSendOTP = async () => {
-    if (!phone || phone.replace(/\D/g, '').length < 10) {
-      setPhoneError('Please enter a valid 10-digit phone number');
+    if (!/^[6-9]\d{9}$/.test(phone)) {
+      setPhoneError('Enter a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9.');
       return;
     }
+
     setPhoneError('');
 
     setIsLoading(true);
     try {
-      const mobileNumber = phone.replace(/\D/g, '').slice(-10);
-      await sendOtpApi(mobileNumber);
+      await sendOtpApi(phone);
       router.push(`/otp?phone=${phone}`);
     } catch (err: any) {
       Alert.alert('Error', err.message || 'Failed to send OTP. Please try again.');
@@ -124,7 +124,7 @@ export default function LoginScreen() {
                   placeholderTextColor="#9b9b9b"
                   keyboardType="phone-pad"
                   value={phone}
-                  onChangeText={(v) => { setPhone(v); setPhoneError(''); }}
+                  onChangeText={(v) => { setPhone(v.replace(/\D/g, '').slice(0, 10)); setPhoneError(''); }}
                   maxLength={10}
                 />
               </View>

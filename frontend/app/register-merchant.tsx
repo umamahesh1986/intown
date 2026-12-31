@@ -65,8 +65,8 @@ export default function RegisterMerchant() {
 
   const [step, setStep] = useState(0);
   const scrollRef = useRef<ScrollView>(null);
-  const stepLabels = ['Contact Details', 'Shop Details', 'Location Details', 'Offer Management', 'Bank Details'];
-  const nextStepLabels = ['Shop', 'Location', 'Offers', 'Bank', 'Payment'];
+  const stepLabels = ['Contact Details', 'Shop Details', 'Location Details', 'Offer Management', 'Terms & Conditions'];
+  const nextStepLabels = ['Shop', 'Location', 'Offers', 'Terms & Conditions', 'Payment'];
   const [contactName, setContactName] = useState('');
   const [businessName, setBusinessName] = useState('');
 
@@ -316,8 +316,6 @@ export default function RegisterMerchant() {
     location !== null && location.latitude !== undefined && location.longitude !== undefined &&
     introducedByValid &&
     (selectedPlanId === 'START' || paymentCompleted) &&
-    !!bankAccountName.trim() && !!bankAccountNumber && bankAccountNumber === confirmBankAccountNumber &&
-    /^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(bankIfsc) &&
     agreedToTerms &&
     Object.keys(timingErrors).length === 0;
 
@@ -811,19 +809,12 @@ export default function RegisterMerchant() {
       newErrors.discountSlabs = 'Discounts must stay the same or increase with each bill range.';
     }
 
-    if (!bankAccountName.trim()) newErrors.bankAccountName = 'Required';
-    if (!bankAccountNumber) newErrors.bankAccountNumber = 'Required';
-    if (!(/^\d+$/.test(bankAccountNumber) && bankAccountNumber === confirmBankAccountNumber)) {
-      newErrors.confirmBankAccountNumber = 'Account numbers must match';
-    }
-    if (!/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(bankIfsc)) newErrors.bankIfsc = 'Enter 4 letters, 0, then 6 letters or digits';
-
     const stepFields = [
       ['contactName', 'email', 'phoneNumber', 'introducedBy'],
       ['businessName', 'businessCategory', 'description', 'pincode', 'yearsInBusiness', 'branches'],
       ['location', ...Object.keys(timingErrors)],
       ['discountSlabs'],
-      ['bankAccountName', 'bankAccountNumber', 'confirmBankAccountNumber', 'bankIfsc', 'terms'],
+      ['terms'],
     ];
     const relevantErrors = currentStep === undefined ? newErrors : Object.fromEntries(
       Object.entries(newErrors).filter(([field]) => (stepFields[currentStep] || []).includes(field))
@@ -1899,6 +1890,13 @@ export default function RegisterMerchant() {
           )}
           {step === 4 && (
           <View style={styles.stepCard}>
+          <View style={styles.sectionHeader}><Ionicons name="document-text-outline" size={18} color="#FF8A00" /><Text style={styles.sectionTitle}>Agree to Terms and Conditions</Text></View>
+          <Text style={styles.helperText}>Review and accept the Terms & Conditions to continue with your merchant registration.</Text>
+          <View style={styles.row}><Switch value={agreedToTerms} onValueChange={setAgreedToTerms} /><Text style={{ flex: 1 }}> I accept the <Text onPress={() => setShowTerms(true)} style={{ color: '#FF720D' }}>Terms & Conditions</Text></Text></View>
+          {errors.terms && <Text style={styles.errorText}>{errors.terms}</Text>}
+          <LegalDocumentModal visible={showTerms} onClose={() => setShowTerms(false)} title="Terms & Conditions" html={LEGAL_CONTENT.terms} />
+
+          {/* Bank Details & KYC temporarily hidden; retain this block for later reuse.
           <View style={styles.sectionHeader}><Ionicons name="card-outline" size={18} color="#FF8A00" /><Text style={styles.sectionTitle}>Bank Details & KYC</Text></View>
           {[
             { label: 'Name as per Bank Account', value: bankAccountName, change: setBankAccountName, error: errors.bankAccountName },
@@ -1931,9 +1929,7 @@ export default function RegisterMerchant() {
               }}><Text style={styles.imageButtonText}>{kycDocuments[document] ? 'Change' : 'Choose'} {document}</Text></TouchableOpacity>
             </View>
           ))}
-          <View style={styles.row}><Switch value={agreedToTerms} onValueChange={setAgreedToTerms} /><Text style={{ flex: 1 }}> I accept the <Text onPress={() => setShowTerms(true)} style={{ color: '#FF720D' }}>Terms & Conditions</Text></Text></View>
-          {errors.terms && <Text style={styles.errorText}>{errors.terms}</Text>}
-          <LegalDocumentModal visible={showTerms} onClose={() => setShowTerms(false)} title="Terms & Conditions" html={LEGAL_CONTENT.terms} />
+          */}
 
           </View>
           )}
@@ -2019,7 +2015,7 @@ export default function RegisterMerchant() {
             })}
           </View>
 
-          <View style={styles.feeCard} testID="merchant-joining-fee-card">
+          {(paymentCompleted || !!paymentError) && <View style={styles.feeCard} testID="merchant-joining-fee-card">
             {paymentCompleted && <View style={styles.paymentReceivedBanner} testID="payment-received-banner"><Ionicons name="checkmark-circle" size={20} color="#0C8A4A" /><Text style={styles.paymentReceivedText}>{isLoading ? 'Payment received. Completing registration...' : `${selectedPlan.name} pack payment received successfully`}</Text></View>}
 
             {!!paymentError && (
@@ -2028,7 +2024,7 @@ export default function RegisterMerchant() {
                 <Text style={styles.paymentErrorText}>{paymentError}</Text>
               </View>
             )}
-          </View>
+          </View>}
 
           {/* Retry registration only if a verified payment could not be registered. */}
           {paymentCompleted && !!paymentError && !showSuccessPopup && (

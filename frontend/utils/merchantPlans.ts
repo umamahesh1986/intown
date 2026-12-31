@@ -24,7 +24,7 @@ export const MERCHANT_PLANS: MerchantPlan[] = [
   {
     id: 'START',
     name: 'START',
-    basePrice: 499,
+    basePrice: 0,
     tagline: 'Get your shop on INtown',
     features: [
       { label: 'Lifetime INtown access', included: true },

@@ -624,7 +624,6 @@ export default function MerchantDashboard() {
             </View>
 
             <View style={styles.locationCopy}>
-              <Text style={styles.locationLabel}>YOUR LOCATION</Text>
               <Text style={styles.locationName} numberOfLines={1}>
                 {getLocationDisplayText()}
               </Text>
