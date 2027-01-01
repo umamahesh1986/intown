@@ -524,7 +524,7 @@ export default function MemberShopDetails() {
 
   const renderShopImageCarousel = () => {
     if (shopImages.length === 0) {
-      return <Image source={PROMO_HERO} style={styles.promoHero} resizeMode="cover" testID="shop-hero-promo" />;
+      return <Image source={PROMO_HERO} style={[styles.promoHero, { width: SHOP_IMAGE_WIDTH, height: SHOP_IMAGE_WIDTH }]} resizeMode="contain" testID="shop-hero-promo" />;
     }
     return (
       <>
@@ -547,7 +547,8 @@ export default function MemberShopDetails() {
             >
               <Image
                 source={{ uri: img }}
-                style={[styles.shopImageFull, { width: SHOP_IMAGE_WIDTH }]}
+                style={[styles.shopImageFull, { width: SHOP_IMAGE_WIDTH, height: SHOP_IMAGE_WIDTH }]}
+                resizeMode="contain"
               />
             </TouchableOpacity>
           ))}

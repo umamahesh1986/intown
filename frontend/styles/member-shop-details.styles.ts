@@ -29,12 +29,12 @@ export const styles = StyleSheet.create({
   headerShareBtn: { width: 40, height: 40, alignItems: 'flex-end', justifyContent: 'center' },
   shopImage: {
     width: '100%',
-    height: 250,
+    aspectRatio: 1,
     backgroundColor: '#FFF8F0',
     overflow: 'hidden',
   },
-  promoHero: { width: '100%', height: 250 },
-  shopImageFull: { width: '100%', height: 250, resizeMode: 'cover' },
+  promoHero: { width: '100%', height: '100%' },
+  shopImageFull: { width: '100%', height: '100%' },
   shopArrow: {
     position: 'absolute',
     top: '50%',
