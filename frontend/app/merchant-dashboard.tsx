@@ -43,7 +43,6 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NotificationBell from '../components/NotificationBell';
 import { INTOWN_API_BASE } from '../utils/api';
-import Footer from '../components/Footer'
 import { useFocusEffect } from '@react-navigation/native';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { SavingsStatCards } from '../components/SavingsStatCards';
@@ -790,7 +789,6 @@ export default function MerchantDashboard() {
 
         {/* Footer */}
         <INCoinsWalletCard role="merchant" />
-        <Footer dashboardType="merchant" />
       </ScrollView>
 
       {/* BACKDROP */}

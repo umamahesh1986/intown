@@ -1,5 +1,5 @@
 import { BRAND_LOGO } from '../utils/branding';
-import { BookingButton, ManageSlotBookingsButton } from '../components/BookingUI';
+import { ManageSlotBookingsButton } from '../components/BookingUI';
 import { MerchantServiceSettings } from '../components/MerchantServiceSettings';
 import { MerchantProfileHeader } from '../components/MerchantProfileHeader';
 import { normalizeMerchantSales } from '../utils/merchantSales';
@@ -62,7 +62,8 @@ import {
 } from '../utils/location';
 import { formatDistance } from '../utils/formatDistance';
 import CommonBottomTabs from "../components/CommonBottomTabs";
-import {} from '../utils/api';
+import {
+} from '../utils/api';
 
 const { width } = Dimensions.get('window');
 
@@ -1007,6 +1008,9 @@ export default function DualDashboard() {
                 Logout
               </Text>
             </TouchableOpacity>
+            <View style={styles.userPanelFooter}>
+              <Footer dashboardType={activeTab === 'customer' ? 'member' : 'merchant'} />
+            </View>
           </Animated.View>
         </>
       )}
@@ -1101,6 +1105,17 @@ export default function DualDashboard() {
           onPress={() => setActiveTab('merchant')}
         />
       </View>
+      {/* {activeTab === 'customer' && (
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="My Bookings"
+          testID="dual-customer-my-bookings"
+          onPress={() => router.push('/my-bookings')}
+          style={styles.customerBookingsButton}
+        >
+          <Text style={styles.customerBookingsButtonText}>My Bookings</Text>
+        </TouchableOpacity>
+      )} */}
       {/* Content */}
       <ScrollView
         ref={contentScrollRef}
@@ -1159,7 +1174,7 @@ export default function DualDashboard() {
         {/* Transactions Section (merchant tab only — customers see deals instead) */}
         {activeTab === 'merchant' && <MerchantOrderHistoryLink />}
         {activeTab === 'merchant' && <MerchantServiceSettings merchantId={merchantId} token={token} from="dual-merchant" />}
-        <View style={activeTab === 'merchant' ? styles.merchantBookingSection : { paddingHorizontal: 16, marginVertical: 10 }}>{activeTab === 'merchant' ? <ManageSlotBookingsButton onPress={() => router.push('/merchant-bookings')} /> : <BookingButton title="My Bookings" onPress={() => router.push('/my-bookings')} />}</View>
+        {activeTab === 'merchant' && <View style={styles.merchantBookingSection}><ManageSlotBookingsButton onPress={() => router.push('/merchant-bookings')} /></View>}
         {activeTab === 'merchant' && <MerchantPaymentApprovals merchantId={merchantId} token={token} onApproved={() => setSalesRefresh(value => value + 1)} />}
         {activeTab === 'merchant' && (
         <View style={[styles.transactionsSection, merchantCardSurface]}>
@@ -1216,7 +1231,7 @@ export default function DualDashboard() {
         {activeTab === 'customer' && (
           <View style={styles.dashboardSection}>
             <View style={[styles.sectionHeader, { marginTop: 0 }]}>
-              <GradientSectionHeading>Feature Categories</GradientSectionHeading>
+              <GradientSectionHeading>Favorite Categories</GradientSectionHeading>
 
               {/* <TouchableOpacity>
                 <Text style={styles.viewAllText}>View All</Text>
@@ -1397,10 +1412,7 @@ export default function DualDashboard() {
           </View>
         )}
 
-        {activeTab === 'customer' && <INCoinsWalletCard role="customer" />}
-
         {activeTab === 'merchant' && <INCoinsWalletCard role="merchant" />}
-        <Footer dashboardType={activeTab === 'customer' ? 'member' : 'merchant'} />
       </ScrollView>
 
       {/* Support Modal */}
@@ -1732,23 +1744,25 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: 'transparent',
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
     zIndex: 999,
   },
   userPanel: {
     position: 'absolute',
-    top: 70,
-    right: 16,
-    width: 280,
+    top: 0,
+    bottom: 0,
+    width: '80%',
+    right: 0,
     backgroundColor: '#fff',
-    borderRadius: 14,
-    padding: 12,
+    borderRadius: 0,
+    padding: 16,
     shadowColor: '#000',
     shadowOpacity: 0.15,
     shadowRadius: 10,
     elevation: 10,
     zIndex: 2000,
   },
+  userPanelFooter: { marginTop: 'auto', marginHorizontal: -16, marginBottom: -16, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, overflow: 'hidden' },
   userPanelHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1951,6 +1965,8 @@ const styles = StyleSheet.create({
   },
   transactionsHeadingCopy: { flex: 1, minWidth: 0 },
   merchantBookingSection: { paddingHorizontal: 16, marginTop: 16 },
+  customerBookingsButton: { minHeight: 44, marginHorizontal: 16, marginVertical: 10, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 13, backgroundColor: '#FF7900', alignItems: 'center', justifyContent: 'center' },
+  customerBookingsButtonText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
   transactionsSubtitle: { fontSize: 12, lineHeight: 18, color: '#72819B', marginTop: 4 },
   transactionsHeading: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, marginRight: 12 },
   transactionsIcon: { width: 44, height: 44, borderRadius: 15, backgroundColor: '#FF8A00', alignItems: 'center', justifyContent: 'center' },

@@ -47,7 +47,6 @@ import { setNavShop } from '../utils/navCache';
 import { DealsStrip } from '../components/DealsStrip';
 import { CustomerWalletCard } from '../components/CustomerWalletCard';
 import { GradientSectionHeading } from '../components/GradientSectionHeading';
-import { INCoinsWalletCard } from '../components/incoins/INCoinsWalletCard';
 import { NearbyMerchantCard, sortSpecialOffersFirst, hasSpecialOffer } from '../components/NearbyMerchantCard';
 import { trackOfferEvent } from '../utils/offerAnalytics';
 
@@ -60,7 +59,6 @@ import {
 } from '../utils/location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NotificationBell from '../components/NotificationBell';
-import Footer from '../components/Footer'
 import { CATEGORY_ICON_MAP } from '../utils/categoryIconMap';
 import { FontStylesWithFallback } from '../utils/fonts';
 import { formatDistance } from '../utils/formatDistance';
@@ -1195,11 +1193,6 @@ export default function MemberDashboard() {
             </View>
           )}
 
-          {/* FOOTER */}
-             {/* REWARDS SECTION */}
-          <INCoinsWalletCard role="customer" />
-
-          <Footer dashboardType="member" />
         </ScrollView>
 
         {/* Support Modal */}

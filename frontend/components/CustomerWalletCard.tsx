@@ -14,7 +14,7 @@ export function CustomerWalletCard({ balance, unavailable, onOpen, testID }: Pro
   return <View style={styles.card}>
     <TouchableOpacity accessibilityRole="button" accessibilityLabel="View wallet" onPress={onOpen} testID={testID} style={styles.top}>
       <View style={styles.icon}><Ionicons name="wallet-outline" size={20} color="#FFFFFF" /></View>
-      <View style={styles.walletInfo}><Text style={styles.title}>INTOWN WALLET</Text><Text style={styles.balance} numberOfLines={1} adjustsFontSizeToFit>{amount}</Text></View>
+      <View style={styles.walletInfo}><Text style={styles.title}>INTOWN CASH</Text><Text style={styles.balance} numberOfLines={1} adjustsFontSizeToFit>{amount}</Text></View>
       <View style={styles.button}><Text style={styles.buttonText}>View Wallet {'\u2192'}</Text></View>
     </TouchableOpacity>
   </View>;

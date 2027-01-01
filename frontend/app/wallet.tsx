@@ -109,7 +109,7 @@ const WalletScreen = () => {
         <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" style={styles.backButton} onPress={() => router.canGoBack() ? router.back() : router.replace('/member-dashboard')}>
           <Ionicons name="arrow-back" size={19} color="#64748B" />
         </TouchableOpacity>
-        <View style={styles.headerTitle}><Text style={styles.title}>My Wallet</Text><Text style={styles.subtitle}>Your cashback wallet</Text></View>
+        <View style={styles.headerTitle}><Text style={styles.title}>My Cash Wallet</Text><Text style={styles.subtitle}>Your cashback wallet</Text></View>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel="Refresh wallet" style={styles.refreshButton} onPress={() => void getWalletData(0)} disabled={loading}>
           <Ionicons name="refresh-outline" size={16} color="#425773" /><Text style={styles.refreshText}>Refresh</Text>
         </TouchableOpacity>

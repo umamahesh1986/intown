@@ -471,7 +471,7 @@ const styles = StyleSheet.create({
   },
   imageWrapper: {
     width: '100%',
-    height: 176,
+    aspectRatio: 1,
     position: 'relative',
   },
   heroImage: {

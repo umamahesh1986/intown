@@ -1,7 +1,6 @@
 import { refreshProfileImage } from '../utils/profileImage';
 // user-dashboard.tsx
 import { useState, useEffect, useRef, useCallback } from 'react';
-import Footer from '../components/Footer';
 import { SavingsCalculator } from '../components/SavingsCalculator';
 import { ShopLocalCard } from '../components/ShopLocalCard';
 import { NearbyOfferTag } from '../components/NearbyOfferTag';
@@ -1032,8 +1031,6 @@ export default function UserDashboard() {
             </View>
           )}
 
-          {/* Footer */}
-          <Footer dashboardType="user" />
         </ScrollView>
 
         {/* BACKDROP */}

@@ -63,7 +63,7 @@ export const NearbyMerchantCard = ({ shop, onPress, testID }: Props) => {
     >
       <View style={styles.imageWrapper}>
         {heroUri ? (
-          <Image source={{ uri: heroUri }} style={styles.image} resizeMode="cover" testID={offerImage ? `nearby-merchant-offer-image-${shop.id}` : undefined} />
+          <Image source={{ uri: heroUri }} style={styles.image} resizeMode="stretch" testID={offerImage ? `nearby-merchant-offer-image-${shop.id}` : undefined} />
         ) : (
           <View style={styles.imagePlaceholder}>
             <Ionicons name="storefront" size={36} color="#FF8A00" />
@@ -128,7 +128,7 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   topBar: { height: 4, backgroundColor: ORANGE },
-  imageWrapper: { width: '100%', height: 120, backgroundColor: '#FFF3E0', position: 'relative' },
+  imageWrapper: { width: '100%', aspectRatio: 1, backgroundColor: '#FFF3E0', position: 'relative' },
   image: { width: '100%', height: '100%' },
   imagePlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   imageTint: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(27, 94, 32, 0.12)' },
